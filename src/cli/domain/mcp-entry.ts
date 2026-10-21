@@ -34,10 +34,13 @@ function runnerFor(pm: PackageManager): { command: string; args: string[] } {
 }
 
 /**
- * `<runner> @swmansion/detour-cli mcp --config <configArg>`. `configArg` is the path as the editor will
- * pass it: relative to the editor root, or absolute.
+ * `<runner> <PACKAGE_NAME> mcp --config <configArg>`. `configArg` is the path as the editor will pass it:
+ * relative to the editor root, or absolute.
  */
-export function resolveMcpEntry(args: { packageManager: PackageManager; configArg: string }): McpEntry {
+export function resolveMcpEntry(args: {
+  packageManager: PackageManager;
+  configArg: string;
+}): McpEntry {
   const runner = runnerFor(args.packageManager);
   return { command: runner.command, args: [...runner.args, "--config", args.configArg] };
 }
@@ -53,7 +56,10 @@ export function entryNameOf(entry: McpEntry): string {
   return entry.name ?? DEFAULT_ENTRY_NAME;
 }
 
-export function createServerEntry(entry: McpEntry, options?: { type?: string }): Record<string, unknown> {
+export function createServerEntry(
+  entry: McpEntry,
+  options?: { type?: string }
+): Record<string, unknown> {
   return {
     ...(options?.type ? { type: options.type } : {}),
     command: entry.command,

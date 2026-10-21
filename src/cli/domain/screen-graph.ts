@@ -18,7 +18,7 @@ import {
   type AnchorTag,
   type AnchorWarning,
 } from "./anchor-pairing";
-import { isValidTriggerAnchorKey } from "../../runtime/triggerAnchor";
+import { isValidTriggerAnchorKey } from "./trigger-anchor";
 import type { VariantLetter } from "../../types/screen-map";
 import { PACKAGE_NAME } from "../../constants";
 import { defineCallName, unwrap } from "./registry";

@@ -2,7 +2,7 @@ import type { ScreenTrigger } from "../cli/domain/screen-graph";
 import type { Rect } from "../types/screen-map";
 import type { UiElement } from "./device";
 
-import { triggerTestId } from "../runtime/triggerAnchor";
+import { triggerTestId } from "../cli/domain/trigger-anchor";
 
 export { triggerTestId };
 

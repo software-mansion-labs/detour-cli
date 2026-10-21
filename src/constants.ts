@@ -1,4 +1,4 @@
-export const PACKAGE_NAME = "@swmansion/detour-cli";
+export const PACKAGE_NAME = "@swmansion/react-native-detour-experiments";
 export const CLI_NAME = "detour-experiments";
 
 /**

@@ -1,6 +1,6 @@
 import { VARIANT_FILE_PATTERN, type ScreenTrigger } from "./screen-graph";
 
-import { TRIGGER_ANCHOR_KEY_PATTERN } from "../../runtime/triggerAnchor";
+import { TRIGGER_ANCHOR_KEY_PATTERN } from "./trigger-anchor";
 
 /** A `triggerAnchorProps(metric, key?)` call found in source. */
 export type AnchorTag = {

@@ -18,7 +18,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "rimraf dist && tsc",
+    "build": "rimraf dist && bun build ./src/cli/index.ts --define 'import.meta.env=process.env' --compile --bytecode --minify --outfile ./detour-cli",
     "test": "node --import tsx --import ./__tests__/fixtures/isolate-home.ts --test __tests__/**/*.test.ts",
     "prepublishOnly": "npm run build",
     "lint": "tsc --noEmit && eslint .",

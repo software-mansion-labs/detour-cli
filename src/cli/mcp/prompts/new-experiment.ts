@@ -13,7 +13,12 @@ export const newExperimentPrompt = {
       .describe(
         "Path to the React component to test, relative to the app's detour-experiments.config.json (e.g. src/components/Header.tsx)",
       ),
-    bChanges: z.string().optional().describe("What variant B changes, and the user action or metric it should move"),
+    bChanges: z
+      .string()
+      .optional()
+      .describe(
+        "What variant B changes, and the user action or metric it should move",
+      ),
     name: z
       .string()
       .optional()
@@ -26,8 +31,16 @@ export const newExperimentPrompt = {
       .describe(
         "Key used in code and bucketing (e.g. HeaderPromoBanner). Derived from the name if omitted; it can never change later.",
       ),
-    metric: z.string().optional().describe("Primary metric event key logged with logOutcome (e.g. cta_click)"),
-    metricType: z.enum(METRIC_TYPES).optional().describe(`Statistical model: ${METRIC_TYPES_LIST}`),
+    metric: z
+      .string()
+      .optional()
+      .describe(
+        "Primary metric event key logged with logOutcome (e.g. cta_click)",
+      ),
+    metricType: z
+      .enum(METRIC_TYPES)
+      .optional()
+      .describe(`Statistical model: ${METRIC_TYPES_LIST}`),
     kind: z
       .enum(["experiment", "flag"])
       .optional()
@@ -42,12 +55,21 @@ export const newExperimentPrompt = {
       name?: string;
       key?: string;
       metric?: string;
-      metricType?: "conversion" | "count" | "mean" | "funnel" | "ratio" | "retention";
+      metricType?:
+        | "conversion"
+        | "count"
+        | "mean"
+        | "funnel"
+        | "ratio"
+        | "retention";
       kind?: "experiment" | "flag";
     },
-    cli: string,
+    cli: string
   ) {
-    const identity = args.name || args.key ? resolveKeyAndName({ name: args.name, key: args.key }) : undefined;
+    const identity =
+      args.name || args.key
+        ? resolveKeyAndName({ name: args.name, key: args.key })
+        : undefined;
     const identityStatus = identity
       ? `Provided: ${identity.name ? `name "${identity.name}", ` : ""}key "${identity.key}"${identity.name ? "" : " (propose a human-readable name for it)"}`
       : "Missing — propose a name, its derived key and a one-sentence description";
@@ -79,14 +101,14 @@ Read the result, don't rediscover it: \`declaration.file\` and \`declaration.exp
 - **Component experiment:** edit \`scaffold.paths.B\` (and C, …) to make the change. Every arm receives A's props — the experiment file type-checks that each one accepts them — and must have the same named exports (\`run_doctor\` reports a difference). A variant imports the declaration from \`./<Base>\`, the experiment file, which imports the variant back: read the declaration only while rendering (inside the component), never at module top level. To add an arm later, add the letter to \`variants\`, create \`<Base>.<Letter>.tsx\` (one per platform, if the other letters have platform files), and import and render it in the experiment file.
 - **Code-level experiment:** branch where the change lives:
   \`\`\`tsx
-  import { useExperiment } from "@swmansion/detour-cli";
+  import { useExperiment } from "@swmansion/react-native-detour-experiments";
   import { <ExportName> } from "<path to the declaration>";
   const { variant, logOutcome } = useExperiment(<ExportName>); // variant is typed from the declaration
   \`\`\`
 - **Flag:** \`const { enabled, variant } = useFeatureFlag(<ExportName>);\` \`enabled\` is \`variant !== "A"\`; branch on \`variant\` when the flag has more values than A and B.
 - **Payloads (optional):** when the arms differ only in data (copy, a price, a limit), add \`payloads: { A: {...}, B: {...} }\` to the declaration (a flag's are keyed by variant too) as JSON literals, one object per variant, and read \`const { payload } = useExperiment(<ExportName>)\`. The dashboard can override the values without a release.
 - **Outcomes:** \`const { logOutcome } = useExperiment(<ExportName>)\` inside the variant, then \`logOutcome({ metric: "<metric>" })\` where the user acts (\`value\` for a mean, \`step\` for a funnel; a retention metric needs neither). Only declared metrics type-check. Log the same metrics in every arm.
-- **Tag the element that fires each outcome**, so capture draws its event box on the dashboard's screens board: spread \`{...triggerAnchorProps("<metric>")}\` (imported from \`@swmansion/detour-cli\`) on the element whose \`on*\` handler calls \`logOutcome\`, e.g. \`<Pressable onPress={buy} {...triggerAnchorProps("purchase")}>\`. It adds a \`testID\` in development builds only. When one metric fires from several elements on a screen, give each element its own key, \`triggerAnchorProps("<metric>", "<key>")\` (lowercase letters, digits, _ and -, at most 32 characters), and pass the same \`anchor: "<key>"\` to the \`logOutcome\` it fires. If the element already has a \`testID\`, keep it and skip the tag: the tag would replace it in development builds, where e2e tests may rely on it, and capture finds the element by its literal \`testID\` instead.
+- **Tag the element that fires each outcome**, so capture draws its event box on the dashboard's screens board: spread \`{...triggerAnchorProps("<metric>")}\` (imported from \`@swmansion/react-native-detour-experiments\`) on the element whose \`on*\` handler calls \`logOutcome\`, e.g. \`<Pressable onPress={buy} {...triggerAnchorProps("purchase")}>\`. It adds a \`testID\` in development builds only. When one metric fires from several elements on a screen, give each element its own key, \`triggerAnchorProps("<metric>", "<key>")\` (lowercase letters, digits, _ and -, at most 32 characters), and pass the same \`anchor: "<key>"\` to the \`logOutcome\` it fires. If the element already has a \`testID\`, keep it and skip the tag: the tag would replace it in development builds, where e2e tests may rely on it, and capture finds the element by its literal \`testID\` instead.
 - **Exposure** is logged by the hook on mount. For list rows or anything shown later than it mounts, the declaration takes \`exposure: "manual"\`; then call \`logExposure()\` when it becomes visible, in every arm.
 
 ### Verify and hand over

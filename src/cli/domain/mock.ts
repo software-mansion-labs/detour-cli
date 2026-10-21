@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { bucketVariant, type RuleKind } from "../../runtime/assignment";
-import { type AudienceCondition, matchesAudience } from "../../runtime/audience";
+import { bucketVariant, type RuleKind } from "./bucketing";
+import { type AudienceCondition, matchesAudience } from "./audience";
 import type { AppEventInput, DashboardEventInput, ExposureInput } from "./dashboard";
 import { mockDeviceAttributes, type MockDeviceAttributes } from "./mock-devices";
 

@@ -6,7 +6,7 @@ import type { CliUI } from "../ui/contract";
 import { PACKAGE_NAME, SETUP_DOCS_URL } from "../../constants";
 import { dashboardBaseUrl } from "../../dashboardApi";
 import { APP_ID_ENV } from "../../config";
-import { SDK_VERSION } from "../../version";
+import { CLI_VERSION } from "../../version";
 import { readAppEnv, type EnvValue } from "../domain/app-env";
 import { CONFIG_FILENAME, readConfigFile } from "../domain/config";
 import { appLabel, hasStoredCredentials, readCredentialsFile, saveAppNames, storedAppLabel } from "../domain/credentials";
@@ -144,7 +144,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   const created: string[] = [];
   const rel = (file: string) => path.relative(dir, file).split(path.sep).join("/") || ".";
 
-  if (!json.enabled) ui.intro(`detour-experiments init — ${PACKAGE_NAME} v${SDK_VERSION}`);
+  if (!json.enabled) ui.intro(`detour-experiments init — ${PACKAGE_NAME} v${CLI_VERSION}`);
 
   const needsApp = !fs.existsSync(configPath) && !flags.library;
   const envApp = needsApp && !flags.appId ? readAppEnv(dir).appId : undefined;

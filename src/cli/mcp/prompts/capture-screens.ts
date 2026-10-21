@@ -6,8 +6,14 @@ export const captureScreensPrompt = {
   description:
     "Screenshot an experiment's or flag's screens from a booted simulator and publish the visual screen graph to the dashboard",
   argsSchema: {
-    id: z.string().optional().describe("Experiment or flag key to capture (e.g. PromoBanner)"),
-    platform: z.enum(["ios", "android"]).optional().describe("Device platform to capture on (default: ios)"),
+    id: z
+      .string()
+      .optional()
+      .describe("Experiment or flag key to capture (e.g. PromoBanner)"),
+    platform: z
+      .enum(["ios", "android"])
+      .optional()
+      .describe("Device platform to capture on (default: ios)"),
   },
   build(args: { id?: string; platform?: "ios" | "android" }, cli: string) {
     const key = args.id ?? "<experimentKey>";
@@ -75,7 +81,7 @@ ${cli} capture ${key}${platformArg} --plan
 
 5. **Tag the unlocated triggers and capture again**:
    - Read the list from the capture output (\`unlocated\` with \`--json\`), or from \`${EXPERIMENTS_DIR}/screens/<key>.capture.json\`, which the CLI writes beside the map. \`publish_screen_map\` returns it too, as \`unlocatedTriggers\` (plus any \`captureWarnings\`, such as a driver that can't read the element tree). Each entry names the file and line of its \`logOutcome\`.
-   - For each one, follow its \`hint\`: add the tag to the element that fires it, the one whose \`on*\` handler reaches that \`logOutcome\`, as \`{...triggerAnchorProps("<metric>")}\` imported from \`@swmansion/detour-cli\`, with the key as the second argument when the trigger has an \`anchor\`. If that element already has a \`testID\`, leave it alone.
+   - For each one, follow its \`hint\`: add the tag to the element that fires it, the one whose \`on*\` handler reaches that \`logOutcome\`, as \`{...triggerAnchorProps("<metric>")}\` imported from \`@swmansion/react-native-detour-experiments\`, with the key as the second argument when the trigger has an \`anchor\`. If that element already has a \`testID\`, leave it alone.
    - Edit the developer's code only to add these tags, and say which elements you tagged. Then capture again, the same way as before (yourself with \`--yes\`, or by asking the developer); it picks the tags up.
    - A trigger fired from no element (a timer, a network callback) has nothing to box; leave it listed.
 

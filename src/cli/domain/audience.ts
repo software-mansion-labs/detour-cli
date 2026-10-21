@@ -1,4 +1,13 @@
-import type { DeviceAttributes } from "./deviceAttributes";
+/** What an audience reads of a device; an attribute that could not be read is absent. */
+export type DeviceAttributes = {
+  platform?: string;
+  osVersion?: string;
+  locale?: string;
+  appVersion?: string;
+  channel?: string;
+  runtimeVersion?: string;
+  isEmbedded?: boolean;
+};
 
 /**
  * One condition of an audience as the dashboard serves it. `attribute` and `operator` are typed as text
@@ -26,7 +35,7 @@ function versionParts(version: string): number[] | null {
  * Below 0 when `a` is the older, 0 when they are the same, above 0 when `a` is the newer.
  * A missing part is 0. Null when either has a part that is not a number, such as `2.3-beta`.
  */
-export function compareVersions(a: string, b: string): number | null {
+function compareVersions(a: string, b: string): number | null {
   const [x, y] = [versionParts(a), versionParts(b)];
   if (!x || !y) return null;
   for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
@@ -104,7 +113,7 @@ function matchesCondition(condition: AudienceCondition, attributes: DeviceAttrib
 
 /**
  * Every condition must match, and whatever this build cannot read keeps the device out.
- * The dashboard follows the same rules: both repos test `__tests__/fixtures/audience-vectors.json`.
+ * Copy of the SDK's `matchesAudience`; the dashboard follows the same rules.
  */
 export function matchesAudience(audience: unknown, attributes: DeviceAttributes): boolean {
   if (audience === undefined || audience === null) return true;

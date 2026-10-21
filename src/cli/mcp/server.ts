@@ -7,7 +7,7 @@ import {
 import { ErrorCode, GetPromptRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { EXPERIMENTS_DIR } from "../../config";
-import { SDK_VERSION } from "../../version";
+import { CLI_VERSION } from "../../version";
 import {
   completeExperimentRemote,
   continueExperiment,
@@ -350,7 +350,7 @@ export function createMcpServer(binding: McpBinding): McpServer {
   const server = new McpServer(
     {
       name: "detour-experiments",
-      version: SDK_VERSION,
+      version: CLI_VERSION,
     },
     {
       instructions: mcpInstructions(cli),

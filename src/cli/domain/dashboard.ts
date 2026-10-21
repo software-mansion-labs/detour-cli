@@ -26,7 +26,6 @@ export type DashboardMetricDef = {
   funnelSteps?: string[] | undefined;
 };
 
-import type { Variant } from "../../types";
 import type { AppNames } from "./credentials";
 import { resolveCliCommand } from "./resolve-cli";
 import { concludeRefusal } from "./split-check";
@@ -61,7 +60,7 @@ export type DashboardExperiment = {
   variantLabels?: Record<string, string> | null | undefined;
   /** What remote config sends with each variant, by letter. */
   payloads?: Record<string, Record<string, unknown>> | null | undefined;
-  winner?: Variant | null | undefined;
+  winner?: string | null | undefined;
   /**
    * The devices it is limited to: conditions a device must all match. Null is
    * everyone. Set on the dashboard only; no command sends one.
@@ -749,7 +748,7 @@ export async function setRollout(
  */
 export async function completeExperimentRemote(
   key: string,
-  winner: Variant,
+  winner: string,
   { override = false, force = false }: { override?: boolean; force?: boolean } = {},
   auth?: DashboardAuth
 ): Promise<DashboardExperiment> {
