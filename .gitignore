@@ -1,0 +1,10 @@
+node_modules
+.pnpm*
+dist
+.posthog-wizard-cache
+.DS_Store
+.cursor
+
+fixture-app
+
+.scratchpad
