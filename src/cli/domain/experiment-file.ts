@@ -1,6 +1,6 @@
 /**
  * While a component experiment runs, `<Base>.tsx` is the experiment file: it holds the declaration and
- * the component that renders the assigned variant. `detour-experiments new` writes it once.
+ * the component that renders the assigned variant. `detour new` writes it once.
  */
 import fs from "node:fs";
 import path from "node:path";

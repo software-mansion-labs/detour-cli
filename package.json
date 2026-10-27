@@ -10,7 +10,7 @@
     "access": "public"
   },
   "bin": {
-    "detour-experiments": "./bin/detour-experiments.js"
+    "detour": "./bin/detour.js"
   },
   "files": [
     "bin",

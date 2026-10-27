@@ -1,12 +1,12 @@
 import path from "node:path";
-import { PACKAGE_NAME } from "../../constants";
+import { CLI_PACKAGE_NAME } from "../../constants";
 import type { PackageManager } from "./package-manager";
 import { cliCommandFor } from "./resolve-cli";
 
-export const LOCAL_MCP_ARGS = [PACKAGE_NAME, "mcp"];
+export const LOCAL_MCP_ARGS = [CLI_PACKAGE_NAME, "mcp"];
 
 /**
- * One Detour Experiments MCP server in an editor's config: `detour-experiments mcp --config <path>`,
+ * One Detour Experiments MCP server in an editor's config: `detour mcp --config <path>`,
  * bound to one app. `name` is the server's key; it defaults to `detour-experiments`.
  */
 export type McpEntry = {
@@ -34,7 +34,7 @@ function runnerFor(pm: PackageManager): { command: string; args: string[] } {
 }
 
 /**
- * `<runner> <PACKAGE_NAME> mcp --config <configArg>`. `configArg` is the path as the editor will pass it:
+ * `<runner> <CLI_PACKAGE_NAME> mcp --config <configArg>`. `configArg` is the path as the editor will pass it:
  * relative to the editor root, or absolute.
  */
 export function resolveMcpEntry(args: {

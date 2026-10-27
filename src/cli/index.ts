@@ -39,6 +39,7 @@ import { parseMetadataArg } from "./domain/links/short-links";
 import { LINK_STAT_PLATFORMS, LINK_STAT_TYPES } from "./domain/links/stats";
 import { resolveLinksTarget, type LinksTarget } from "./domain/links/target";
 import { CLI_VERSION } from "../version";
+import { CLI_NAME } from "../constants";
 import { STAT_FLAG_ARGS, type StatParamFlags } from "./domain/stat-params";
 import { VARIANT_LETTERS_RULE } from "./domain/variant-letters";
 import { errorFields } from "./domain/dashboard";
@@ -279,9 +280,9 @@ async function runNew(kind: "experiment" | "flag", args: Record<string, unknown>
 
 const mainCommand = defineCommand({
   meta: {
-    name: "detour-experiments",
+    name: CLI_NAME,
     description:
-      "Detour Experiments — A/B testing and feature flags for Expo and React Native (deterministic CLI, no LLM)",
+      "Detour — A/B tests, feature flags and deep links for Expo, React Native and native apps (deterministic CLI, no LLM)",
     version: CLI_VERSION,
   },
   subCommands: {

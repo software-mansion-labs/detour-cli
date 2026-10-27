@@ -202,7 +202,7 @@ export async function runCaptureCommand(
   const json = createJsonEmitter(Boolean(opts.json), ui);
   const canAsk = !json.enabled && !opts.yes;
   const neighbours = opts.neighbours !== false;
-  if (!json.enabled) ui.intro("detour-experiments capture");
+  if (!json.enabled) ui.intro("detour capture");
 
   const platform = (opts.platform === "android" ? "android" : "ios") as Platform;
 

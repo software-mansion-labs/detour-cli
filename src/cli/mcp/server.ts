@@ -286,7 +286,7 @@ const descriptionSchema = z
     `One plain-language sentence, at most ${EXPERIMENT_DESCRIPTION_MAX_LENGTH} characters: what changes in B and which event it should move (e.g. "Shows a 'Get it today' badge on the product page to lift purchases.")`
   );
 
-/** Throws the way `detour-experiments new` rejects a bad name or key. */
+/** Throws the way `detour new` rejects a bad name or key. */
 function resolveIdentityOrThrow(input: { name?: string | undefined; key?: string | undefined }) {
   const identity = resolveKeyAndName(input);
   const problem = experimentIdentityProblem(identity);

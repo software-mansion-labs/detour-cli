@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CLI_NAME, PACKAGE_NAME } from "../../constants";
+import { CLI_NAME, CLI_PACKAGE_NAME } from "../../constants";
 import { detectPackageManager, type PackageManager } from "./package-manager";
 
 const BIN_NAMES = [CLI_NAME, `${CLI_NAME}.cmd`, `${CLI_NAME}.ps1`] as const;
@@ -24,18 +24,18 @@ export function isCliInstalled(dir: string): boolean {
 
 /**
  * The CLI under `manager`: the installed bin, else a one-off download of the package. Yarn downloads
- * with npx, as Yarn 1 has no `dlx`. Never `npx detour-experiments` uninstalled: that is another package.
+ * with npx, as Yarn 1 has no `dlx`. Never `npx detour` uninstalled: that is another package.
  */
 export function cliCommandFor(manager: PackageManager, installed: boolean): string {
   switch (manager) {
     case "pnpm":
-      return installed ? `pnpm exec ${CLI_NAME}` : `pnpm dlx ${PACKAGE_NAME}`;
+      return installed ? `pnpm exec ${CLI_NAME}` : `pnpm dlx ${CLI_PACKAGE_NAME}`;
     case "yarn":
-      return installed ? `yarn ${CLI_NAME}` : `npx ${PACKAGE_NAME}`;
+      return installed ? `yarn ${CLI_NAME}` : `npx ${CLI_PACKAGE_NAME}`;
     case "bun":
-      return installed ? `bunx ${CLI_NAME}` : `bunx ${PACKAGE_NAME}`;
+      return installed ? `bunx ${CLI_NAME}` : `bunx ${CLI_PACKAGE_NAME}`;
     default:
-      return installed ? `npx ${CLI_NAME}` : `npx ${PACKAGE_NAME}`;
+      return installed ? `npx ${CLI_NAME}` : `npx ${CLI_PACKAGE_NAME}`;
   }
 }
 

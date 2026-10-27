@@ -240,7 +240,7 @@ export async function runLoginCommand(
   const cli = resolveCliCommand(cwd);
 
   if (!json.enabled) {
-    ui.intro("detour-experiments login — authenticate CLI & MCP");
+    ui.intro("detour login — authenticate CLI & MCP");
   }
 
   const targetPort = opts.port ?? 0;

@@ -101,7 +101,7 @@ export function formatPlanLock(
 }
 
 /**
- * Full stats summary used by `detour-experiments stats`.
+ * Full stats summary used by `detour stats`.
  * A split mismatch comes first: after a failed check the numbers below prove nothing.
  */
 export function formatStatsSummary(

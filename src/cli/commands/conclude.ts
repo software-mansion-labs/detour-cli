@@ -90,7 +90,7 @@ export async function runConcludeCommand(
   const auth = { appId, ...getCredentials(appId) };
   const canAsk = !yes && !json.enabled;
 
-  if (!json.enabled) ui.intro("detour-experiments conclude");
+  if (!json.enabled) ui.intro("detour conclude");
 
   const project = openProgram(config, { withTsconfigFiles: true });
   const registry = readRegistry(project, config);

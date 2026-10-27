@@ -1,16 +1,16 @@
-# `@swmansion/react-native-detour-cli`
+# `@swmansion/detour-cli`
 
-Detour Experiments: experiments with two to six variants (A/B/n) and feature flags for Expo and React Native, declared in TypeScript. The package contains the SDK, the `detour-experiments` CLI, and an MCP server for coding agents.
+The `detour` CLI and an MCP server for coding agents. For Detour Experiments, experiments with two to six variants (A/B/n) and feature flags for Expo and React Native declared in TypeScript with the `@swmansion/react-native-detour-experiments` SDK. For Detour links, setup checks, signing fingerprints, short links and stats in any app.
 
 **Documentation: [detour.swmansion.com/docs/experiments](https://detour.swmansion.com/docs/experiments/)**
 
 ## Install
 
 ```bash
-npx @swmansion/react-native-detour-experiments init
+npx @swmansion/detour-cli init
 ```
 
-`init` installs the package, writes `detour-experiments.config.json` and an empty registry, stores a CLI key for your Detour app, and adds the MCP server to your editors.
+`init` installs the SDK, writes `detour-experiments.config.json` and an empty registry, stores a CLI key for your Detour app, and adds the MCP server to your editors.
 
 Then wrap the root layout in the provider:
 
@@ -38,15 +38,15 @@ Install `@react-native-async-storage/async-storage` if the app does not have it.
 
 ## Usage
 
-Run the CLI through your package manager, for example `npx detour-experiments doctor`.
+Run the CLI through your package manager, for example `npx detour doctor`.
 
 ```bash
-detour-experiments new experiment PromoBanner --component src/components/Header.tsx --metric cta_click
-detour-experiments doctor PromoBanner                   # also the check to run in CI
-detour-experiments update PromoBanner --target-mde 0.05 # set the test plan before the rollout
-detour-experiments update PromoBanner --rollout 50      # after a build with the experiment ships
-detour-experiments stats PromoBanner
-detour-experiments conclude PromoBanner --winner B
+detour new experiment PromoBanner --component src/components/Header.tsx --metric cta_click
+detour doctor PromoBanner                   # also the check to run in CI
+detour update PromoBanner --target-mde 0.05 # set the test plan before the rollout
+detour update PromoBanner --rollout 50      # after a build with the experiment ships
+detour stats PromoBanner
+detour conclude PromoBanner --winner B
 ```
 
 ```tsx
@@ -61,13 +61,13 @@ const { enabled } = useFeatureFlag(DarkMode);
 The `links` commands work in any app with Detour links, React Native, Expo, native iOS and Android or Flutter, and need no `detour-experiments.config.json`. Each one has an MCP tool that returns what the command prints with `--json`.
 
 ```bash
-detour-experiments links doctor                                   # local config vs the AASA and assetlinks.json Detour serves
-detour-experiments links doctor https://acme.godetour.link/abc123/promo --device  # open it on a simulator or device: app or browser, and why
-detour-experiments links fingerprint                               # Android SHA-256 for the dashboard, and which builds each key signs
-detour-experiments links fingerprint --push                        # send them to the dashboard
-detour-experiments links create "/products/42?ref=summer" --name "Summer sale"
-detour-experiments links list
-detour-experiments links stats --type links --short-link Xy12
+detour links doctor                                   # local config vs the AASA and assetlinks.json Detour serves
+detour links doctor https://acme.godetour.link/abc123/promo --device  # open it on a simulator or device: app or browser, and why
+detour links fingerprint                               # Android SHA-256 for the dashboard, and which builds each key signs
+detour links fingerprint --push                        # send them to the dashboard
+detour links create "/products/42?ref=summer" --name "Summer sale"
+detour links list
+detour links stats --type links --short-link Xy12
 ```
 
 `links doctor` and `links fingerprint` need no login. The other commands use the CLI Key from `login` and act on the App from `--app-id`, the config, `EXPO_PUBLIC_DETOUR_APP_ID`, or the only stored App. Every `links doctor --device` run counts as a click in the stats. For a guided setup, a coding agent uses the MCP prompt `setup-deep-links`.
