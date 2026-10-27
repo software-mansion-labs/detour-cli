@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { linksDoctorReport } from "../commands/links-doctor";
+import { linksDeviceReport, linksDoctorReport } from "../commands/links-doctor";
 import { linksFingerprintReport } from "../commands/links-fingerprint";
 import {
   linksBaseReport,
@@ -17,6 +17,7 @@ import { bindingAuth, wrapTool, type McpBinding } from "./handlers";
 /** Every links tool, in the order `mcpInstructions` lists them. */
 export const LINKS_TOOL_NAMES = [
   "run_links_doctor",
+  "test_link_on_device",
   "get_signing_fingerprints",
   "list_short_links",
   "create_short_link",
@@ -68,6 +69,27 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
           ...(args.url ? { url: args.url } : {}),
           ...(args.platform ? { platform: args.platform } : {}),
           ...(args.offline ? { offline: true } : {}),
+        })
+      )
+  );
+
+  server.registerTool(
+    "test_link_on_device",
+    {
+      description: `Open a link on a booted iOS simulator or a connected Android device, as a tap would, and report where it landed: landedIn app, browser, chooser, other-app or unknown, with the handler and, when it missed the app, checks saying why (the simulator's swc.db record vs the AASA Team ID, Android's App Link verification state, the installed APK's key vs assetlinks.json). Every run counts as a real click in the link stats. The app must be installed first. Equivalent to ${cli} links doctor <url> --device --json.`,
+      inputSchema: {
+        projectDir: projectDirSchema,
+        url: z.string().describe("The link to open, e.g. https://acme.godetour.link/abc123/promo"),
+        platform: z.enum(["ios", "android"]).optional().describe("Default: the project's only platform, else a booted iOS simulator, else Android"),
+        deviceId: z.string().optional().describe("A simulator UDID or an adb serial"),
+      },
+    },
+    async (args) =>
+      wrapTool(() =>
+        linksDeviceReport(linksTargetFor(binding, args), {
+          url: args.url,
+          ...(args.platform ? { platform: args.platform } : {}),
+          ...(args.deviceId ? { deviceId: args.deviceId } : {}),
         })
       )
   );

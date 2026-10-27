@@ -1101,6 +1101,8 @@ const mainCommand = defineCommand({
               url: { type: "positional", description: "A link to check, e.g. https://acme.godetour.link/abc123/promo", required: false },
               platform: { type: "string", description: "Check only ios or android" },
               offline: { type: "boolean", description: "Skip every network check" },
+              device: { type: "boolean", description: "Open the link on a booted iOS simulator or a connected Android device and say where it went (counts as a click)" },
+              deviceId: { type: "string", description: "With --device: a simulator UDID or an adb serial", alias: "device-id" },
             },
             async run({ args }) {
               const json = asBool(args["json"]);
@@ -1112,6 +1114,8 @@ const mainCommand = defineCommand({
                 ...(url ? { url } : {}),
                 ...(platform ? { platform } : {}),
                 ...(asBool(args["offline"]) ? { offline: true } : {}),
+                ...(asBool(args["device"]) ? { device: true } : {}),
+                ...(asString(args["deviceId"]) ? { deviceId: asString(args["deviceId"])! } : {}),
               });
             },
           })
