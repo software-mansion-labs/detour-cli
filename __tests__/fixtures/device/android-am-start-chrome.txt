@@ -1,0 +1,6 @@
+Starting: Intent { act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=https://acme.godetour.link/... }
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.android.chrome/org.chromium.chrome.browser.ChromeTabbedActivity
+WaitTime: 198
+Complete

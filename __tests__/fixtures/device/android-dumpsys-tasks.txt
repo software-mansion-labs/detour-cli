@@ -1,0 +1,3 @@
+  * Task{3c2079e #116 type=standard A=10176:com.google.android.youtube U=0 visible=true visibleRequested=true mode=fullscreen translucent=true sz=1}
+  * Task{3c4d324 #111 type=standard A=10169:com.android.chrome U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+  * Task{b51f440 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
