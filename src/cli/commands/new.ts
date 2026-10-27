@@ -8,6 +8,7 @@ import {
   getExperiment,
   getExperimentStats,
   experimentPageUrl,
+  experimentsPageUrl,
   DashboardHttpError,
   type DashboardExperiment,
   type DashboardMetricDef,
@@ -37,6 +38,7 @@ import { resolveCliCommand } from "../domain/resolve-cli";
 import { assertMetricsAccepted, metricsFromFlags } from "../domain/metric-defs";
 import { buildNewExperimentGuidance } from "../domain/next-steps";
 import { createJsonEmitter } from "../util/json-output";
+import { fetchTermsStatus } from "../../mcp/publish";
 import {
   experimentIdentityProblem,
   humanizeExperimentKey,
@@ -97,6 +99,21 @@ type KeyResolution =
   | { action: "cancel" };
 
 type Auth = { cliApiKey?: string | undefined; appId: string };
+
+/** Fails before any prompt or write while the terms are unaccepted. Offline, the create reports it. */
+async function requireTermsAccepted(auth: Auth, noun: string): Promise<void> {
+  if (!auth.cliApiKey) return;
+  const status = await fetchTermsStatus(auth).catch(() => null);
+  if (!status || status.accepted) return;
+  throw new Error(
+    [
+      `This Organization hasn't accepted the Experiments terms, so no ${noun} can be created yet. No files were written.`,
+      "",
+      `An owner or admin accepts them in the dashboard's Experiments tab: ${await experimentsPageUrl(auth)}`,
+      "Neither the CLI nor a coding agent can accept them: ask a person to.",
+    ].join("\n")
+  );
+}
 
 function baseOf(componentFile: string): string {
   return componentFile.slice(0, -path.extname(componentFile).length);
@@ -475,6 +492,7 @@ export async function runNewCommand(
   if (!json.enabled) {
     ui.intro(`detour-experiments new ${noun}`);
   }
+  await requireTermsAccepted(auth, noun);
 
   let identity = resolveKeyAndName({ name: flags.name, key: flags.key });
   let description = flags.description?.trim() || undefined;

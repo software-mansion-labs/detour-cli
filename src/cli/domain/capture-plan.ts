@@ -13,9 +13,9 @@ import {
   type MetroStatus,
   type Platform,
 } from "../../mcp/device";
-import { consentPageUrl, fetchConsent } from "../../mcp/publish";
+import { fetchTermsStatus } from "../../mcp/publish";
 import { resolveAppDir, type ProjectConfig } from "./config";
-import { DashboardHttpError, listExperiments } from "./dashboard";
+import { DashboardHttpError, experimentsPageUrl, listExperiments } from "./dashboard";
 import type { AnchorWarningId } from "./anchor-pairing";
 import type { Project } from "ts-morph";
 import { openProgram } from "./program";
@@ -42,8 +42,8 @@ type CaptureIssueLevel = "error" | "warn" | "info";
 export type CaptureIssueId =
   | "cli-key-missing"
   | "cli-key-rejected"
-  | "consent-missing"
-  | "consent-unknown"
+  | "terms-not-accepted"
+  | "terms-unknown"
   | "no-expo-router"
   | "no-routes"
   | "registry-invalid"
@@ -101,7 +101,8 @@ export type CaptureAssessment = {
   /** The Expo app's name, as iOS shows it in "Open in …?". */
   appName: string | null;
   device: DeviceInfo | null;
-  consent: { granted: boolean; requiredVersion: number } | null;
+  /** The Organization's acceptance of the Experiments terms; null when it could not be checked. */
+  terms: { accepted: boolean; requiredVersion: string } | null;
   routes: string[];
   plan: ScreenPlan | null;
   screens: CaptureScreenPreview[];
@@ -116,14 +117,14 @@ type AssessCaptureOptions = {
   platform?: Platform;
   scheme?: string;
   routeParams?: Record<string, Record<string, string>>;
-  /** The App's keys; consent and dashboard checks need them. */
+  /** The App's keys; the terms and dashboard checks need them. */
   auth?: DashboardAuth;
   /**
    * Probe the device and check for a development build, once nothing else blocks the capture. The MCP
    * server skips it: it would shell out to xcrun/adb.
    */
   probeDevice?: boolean;
-  /** Only a plan is wanted: it shoots and uploads nothing, so missing consent is a warning. */
+  /** Only a plan is wanted: it shoots and uploads nothing, so unaccepted terms are a warning. */
   planOnly?: boolean;
   /** How far from the screens under test to plan; 0 is `--no-neighbours`. */
   hops?: number;
@@ -132,7 +133,7 @@ type AssessCaptureOptions = {
   /** The driver to probe with, or a function resolving it, called only when the probe runs. */
   driver?: DeviceDriver | null | (() => Promise<DeviceDriver | null>);
   // Seams, so tests need neither a network nor a booted device.
-  fetchConsentImpl?: typeof fetchConsent;
+  fetchTermsImpl?: typeof fetchTermsStatus;
   listExperimentsImpl?: typeof listExperiments;
   metroStatusImpl?: () => Promise<MetroStatus>;
 };
@@ -299,7 +300,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     probeDevice = true,
     planOnly = false,
     hops,
-    fetchConsentImpl = fetchConsent,
+    fetchTermsImpl = fetchTermsStatus,
     listExperimentsImpl = listExperiments,
   } = options;
   const projectRoot = config.dir;
@@ -310,28 +311,28 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     blockers.push(issue);
   };
 
-  let consent: { granted: boolean; requiredVersion: number } | null = null;
+  let terms: { accepted: boolean; requiredVersion: string } | null = null;
   const keyLevel: CaptureIssueLevel = planOnly ? "warn" : "error";
   const keyNote = planOnly ? " The plan does not need it; running the capture does." : "";
   if (!auth.cliApiKey) {
     add({
       id: "cli-key-missing",
       level: keyLevel,
-      message: `No CLI Key for this App, so capture can neither check screenshot consent nor upload.${keyNote}`,
+      message: `No CLI Key for this App, so capture can neither check the Experiments terms nor upload.${keyNote}`,
       fix: `Run \`${cli} login\`, or set DETOUR_CLI_KEY.`,
     });
   } else {
     try {
-      const status = await fetchConsentImpl(auth);
-      consent = { granted: status.granted, requiredVersion: status.requiredVersion };
-      if (!status.granted) {
+      const status = await fetchTermsImpl(auth);
+      terms = { accepted: status.accepted, requiredVersion: status.requiredVersion };
+      if (!status.accepted) {
         add({
-          id: "consent-missing",
+          id: "terms-not-accepted",
           level: planOnly ? "warn" : "error",
           message: planOnly
-            ? "Screenshot capture is not enabled for this App. The plan does not need it; running the capture does."
-            : "Screenshot capture is not enabled for this App.",
-          fix: `An owner or admin grants screenshot consent once per App: by running \`${cli} capture-consent\` in an interactive terminal, or in the Screens section at ${await consentPageUrl(auth, experimentKey)}. A coding agent cannot grant it: ask a person to.`,
+            ? "This Organization hasn't accepted the Experiments terms. The plan does not need them; running the capture does."
+            : "This Organization hasn't accepted the Experiments terms, so screenshots can't be uploaded.",
+          fix: `An owner or admin accepts them in the dashboard's Experiments tab: ${await experimentsPageUrl(auth)}. Neither the CLI nor a coding agent can accept them: ask a person to.`,
         });
       }
     } catch (error) {
@@ -345,10 +346,10 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
               fix: `Run \`${cli} login\` to get a new CLI Key for this App.`,
             }
           : {
-              id: "consent-unknown",
+              id: "terms-unknown",
               level: "warn",
-              message: `Could not reach the dashboard to check screenshot consent: ${errText(error)}`,
-              fix: `Capture still needs consent before it will upload. Run \`${cli} capture-consent\` when you are online.`,
+              message: `Could not reach the dashboard to check the Experiments terms: ${errText(error)}`,
+              fix: "Capture uploads only once an owner or admin has accepted the Experiments terms in the dashboard's Experiments tab. Check again when you are online.",
             }
       );
     }
@@ -619,7 +620,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     scheme,
     appName: readAppName(projectRoot),
     device,
-    consent,
+    terms,
     routes: routes.map((route) => route.route),
     plan,
     screens,

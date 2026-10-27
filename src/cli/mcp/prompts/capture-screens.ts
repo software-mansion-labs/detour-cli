@@ -30,10 +30,10 @@ A flag is captured like an experiment: one pass per variant letter it declares, 
 ${cliInvocation(cli)}
 
 ### Who runs the capture
-**This MCP server cannot drive a simulator.** \`plan_screen_capture\` and \`capture_screens\` are read-only: they inspect the repo, check consent, and return the exact CLI command. The screenshots are taken by \`${cli} capture\`, against a booted device.
+**This MCP server cannot drive a simulator.** \`plan_screen_capture\` and \`capture_screens\` are read-only: they inspect the repo, check the Experiments terms, and return the exact CLI command. The screenshots are taken by \`${cli} capture\`, against a booted device.
 
-- **You may run it yourself**, as \`${cli} capture ${key} --yes\`, when all three hold: your shell runs on the machine with the booted simulator or emulator, consent is granted (\`get_capture_status\`), and no planned screen has a dynamic route. The CLI takes route values only at its prompts, which \`--yes\` skips, so \`routeParams\` never reach it. With \`--yes\` it needs no interactive terminal; it skips a blocked screen instead of asking, exits non-zero and does not publish.
-- **Otherwise hand over the command** for the developer to run in their terminal, where they can retry or navigate by hand when a screen is blocked.
+- **You may run it yourself**, as \`${cli} capture ${key} --yes\`, when all three hold: your shell runs on the machine with the booted simulator or emulator, the Experiments terms are accepted (\`get_capture_status\`), and no planned screen has a dynamic route. The CLI takes route values only at its prompts, which \`--yes\` skips, so \`routeParams\` never reach it. With \`--yes\` it needs no interactive terminal; it skips a blocked screen instead of asking, exits non-zero and does not publish.
+- **Otherwise hand over the command** for the developer to run in their terminal, where they can retry or navigate by hand when a screen is blocked. There the CLI first asks them to confirm the device holds development data only.
 
 Either way, get the plan right first so the run works on the first try. Never report screens as captured or published unless a tool or command result said so.
 
@@ -42,13 +42,13 @@ Either way, get the plan right first so the run works on the first try. Never re
 - A **booted** simulator or emulator running a **development build** of the app, with Metro. A release build ignores the deep link that forces a variant; the CLI checks for a development build before it shoots.
 - Recommended: **Argent** (\`npx @swmansion/argent@latest init -y\`). With it the CLI taps the iOS "Open in <app>?" deep-link alert, detects sign-in screens and places event boxes; without it the CLI uses xcrun simctl or adb, says so before the plan, and the developer taps that alert by hand. In Claude Desktop, the Code tab's iOS Simulator pane shows the device.
 - A URL \`scheme\` in \`app.json\` — the deep links are built from it.
-- Consent for screen capture (it gates taking screenshots, --publish=false included, not only uploading them), granted once per App by an owner or admin: via \`${cli} capture-consent\`, or in the Screens section of the experiment's page on the dashboard. The command deliberately requires a real terminal, so **you cannot grant it** — ask the developer to. The plan does not need it and reports it missing as a \`warn\`-level \`consent-missing\` blocker; the capture itself will not run without it.
+- The **Experiments terms** accepted for the App's Organization, by an owner or admin in the dashboard's Experiments tab (they gate taking screenshots, --publish=false included, not only uploading them). Only a person can accept them, so **you cannot** — point the developer to the dashboard. The plan does not need them and reports them missing as a \`warn\`-level \`terms-not-accepted\` blocker; the capture itself will not run without them.
 - The experiment or flag declared in the registry, with its hook reached from a route (a component experiment's variants, or a \`useFeatureFlag(<Declaration>)\` call).
 
 ### Workflow:
-1. **Check consent**:
+1. **Check the Experiments terms**:
    - Call MCP tool \`get_capture_status\`.
-   - If consent is not granted, ask the developer (an owner or admin) to run \`${cli} capture-consent\` in their terminal, or to grant it on the dashboard. Do not try to work around this. You can plan (step 2) meanwhile, but the capture will not run until it is granted.
+   - If \`accepted\` is false, send the developer to \`acceptUrl\`, where an owner or admin of the Organization accepts the terms. You can plan (step 2) meanwhile, but the capture will not run until they are accepted.
 
 2. **Plan before capturing**:
    - Call MCP tool \`plan_screen_capture\` with \`experimentKey: "${key}"\`${args.platform ? ` and \`platform: "${args.platform}"\`` : ""}.

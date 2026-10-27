@@ -32,6 +32,13 @@ function formatIssues(issues: CaptureIssue[]): string {
   return issues.map((issue) => `${issue.message}\n  Fix: ${issue.fix}`).join("\n\n");
 }
 
+/**
+ * The developer's confirmation, asked only in an interactive terminal.
+ * DET-361: placeholder until the wording matching point 4.3 of the terms addendum.
+ */
+const NO_REAL_DATA_CONFIRMATION =
+  "Is the app on this device free of real user data, with development data only?";
+
 /** What capture is about to do, before it does it. */
 function formatPlan(assessment: CaptureAssessment, neighbours: boolean): string {
   const lines: string[] = [];
@@ -313,6 +320,14 @@ export async function runCaptureCommand(
     return { status: "planned" };
   }
 
+  if (canAsk && process.stdin.isTTY && process.stdout.isTTY) {
+    const noRealData = await ui.confirm(NO_REAL_DATA_CONFIRMATION, { defaultYes: false });
+    if (!noRealData) {
+      ui.outro("Nothing was captured. Capture only a device with development data.");
+      return { status: "cancelled" };
+    }
+  }
+
   if (canAsk) {
     const proceed = await ui.confirm(
       `Capture these ${assessment.screens.length} screen(s) on the ${platform} device?`,
@@ -323,7 +338,6 @@ export async function runCaptureCommand(
       return { status: "cancelled" };
     }
   }
-  const consentVersion = assessment.consent?.requiredVersion ?? 1;
   const scheme = assessment.scheme!;
   const driver = resolved!.driver!;
 
@@ -358,7 +372,6 @@ export async function runCaptureCommand(
     driver,
     scheme,
     deviceName: assessment.device?.name ?? "unknown",
-    consentVersion,
     routeParams: params,
     ...(seams.sleep ? { sleep: seams.sleep } : {}),
     hooks: {

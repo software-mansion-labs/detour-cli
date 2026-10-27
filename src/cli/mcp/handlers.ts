@@ -329,7 +329,7 @@ export async function handlePlanScreenCapture(config: ProjectConfig, input: Scre
     targetKind: assessment.targetKind,
     appDir: assessment.appDir,
     knownKeys: assessment.knownKeys,
-    consent: assessment.consent,
+    terms: assessment.terms,
     scheme: assessment.scheme,
     routes: assessment.routes,
     screens: assessment.screens,

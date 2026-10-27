@@ -198,8 +198,8 @@ function errorHint(code: string): string | undefined {
     payment_required: "This App's plan doesn't include experiments.",
     forbidden:
       "Changing experiments or screenshots needs an owner or admin; the CLI Key acts as the Member who created it.",
-    consent_required:
-      `Screenshot consent isn't granted for this App. An owner or admin grants it once per App: \`${cli} capture-consent\` in an interactive terminal, or the Screens section of the experiment's page.`,
+    terms_required:
+      "This Organization hasn't accepted the Experiments terms. An owner or admin accepts them in the dashboard's Experiments tab; the CLI cannot.",
     quota_exceeded: "A Screen Map holds at most 60 screenshots, and an App at most 250 MB.",
     payload_too_large: "A screenshot must be at most 2 MB.",
     rate_limited: "Too many requests; wait a minute and try again.",

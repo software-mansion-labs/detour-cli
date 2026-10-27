@@ -13,6 +13,7 @@ import {
   continueExperiment,
   createExperiment,
   dashboardHealth,
+  experimentsPageUrl,
   getExperiment,
   getExperimentScreens,
   getExperimentStats,
@@ -23,11 +24,7 @@ import {
   resetExperimentEvents,
   setRollout,
 } from "../domain/dashboard";
-import {
-  CONSENT_QUESTIONS,
-  consentPageUrl,
-  fetchConsent,
-} from "../../mcp/publish";
+import { fetchTermsStatus } from "../../mcp/publish";
 import { carryOverMetricFields } from "../domain/metric-defs";
 import { STAT_RANGES } from "../domain/stat-params";
 import { METRIC_TYPES } from "../domain/metric-types";
@@ -101,18 +98,18 @@ Dashboard tools (REST; the App's CLI Key from \`${cli} login\`, or DETOUR_CLI_KE
 - update_experiment / pause_experiment / continue_experiment / set_rollout / complete_experiment_remote / reset_experiment_events
 
 Screen capture tools (visual screen graph):
-- get_capture_status — is screenshot upload consented for this App
+- get_capture_status — has this App's Organization accepted the Experiments terms, which uploads need
 - plan_screen_capture — which screens will be shot, the deep link for each, and any blockers
 - capture_screens — checks prerequisites and returns the CLI command to run
 - publish_screen_map — upload the staged screenshots and commit the map for a captured key
 - get_experiment_screens — read the captured graph back from the dashboard
 This server CANNOT drive a simulator. Screenshots are taken by '${cli} capture <Key>' against a
 booted device. Plan here, then run '${cli} capture <Key> --yes' yourself when your shell is on the
-machine with the booted device, consent is granted and no planned screen has a dynamic route (the CLI
+machine with the booted device, the Experiments terms are accepted and no planned screen has a dynamic route (the CLI
 takes route values only at its prompts), or hand the command to the developer; never
 report screens as captured unless a tool or command result said so. Capture requires an
 Expo Router project, a development build running on a booted device, a scheme in app.json / app.config.*,
-and one-time consent granted by '${cli} capture-consent' (that command needs a real terminal, so you cannot run it).
+and the Experiments terms accepted by an owner or admin in the dashboard's Experiments tab (only a person can accept them).
 The CLI drives the device with Argent when it is installed: it taps the iOS "Open in <app>?" deep-link alert,
 detects sign-in screens and places event boxes. Without it the CLI falls back to xcrun simctl or adb and the
 developer taps that alert by hand. Recommend installing Argent (npx @swmansion/argent@latest init -y); in Claude
@@ -928,17 +925,23 @@ export function createMcpServer(binding: McpBinding): McpServer {
     "get_capture_status",
     {
       description:
-        `Report whether this App has Screenshot Consent on the dashboard, the required consent version, and where to grant it. Capturing screens requires running local CLI '${cli} capture <key>'.`,
+        `Report whether this App's Organization has accepted the Experiments terms, which creating experiments and flags and uploading screenshots need, and the dashboard page where an owner or admin accepts them. Capturing screens requires running local CLI '${cli} capture <key>'.`,
       inputSchema: {},
     },
     async () =>
       wrapTool(async () => {
-        const consent = await fetchConsent(auth());
+        const terms = await fetchTermsStatus(auth());
         return {
-          granted: consent.granted,
-          requiredVersion: consent.requiredVersion,
-          consent: consent.consent,
-          consentUrl: await consentPageUrl(auth()),
+          accepted: terms.accepted,
+          requiredVersion: terms.requiredVersion,
+          acceptedVersion: terms.acceptedVersion,
+          acceptUrl: await experimentsPageUrl(auth()),
+          ...(terms.accepted
+            ? {}
+            : {
+                acceptInstruction:
+                  "An owner or admin accepts the Experiments terms in the dashboard at acceptUrl. Only a person can accept them: point the user there.",
+              }),
           instructions:
             `To capture screenshots from a simulator/emulator, run \`${cli} capture <experimentKey> --yes\` from a shell on the machine with the booted device, or have the developer run \`${cli} capture <experimentKey>\` in their terminal.`,
         };
@@ -949,7 +952,7 @@ export function createMcpServer(binding: McpBinding): McpServer {
     "plan_screen_capture",
     {
       description:
-        `Build the screen capture plan for an experiment or feature flag: which routes will be visited, the variant letters photographed on each (a flag's declared variants, as an experiment's), the deep link used for each, which dynamic route params still need values, and every blocker that would stop '${cli} capture' before it starts. Missing screenshot consent and a missing CLI Key are warn-level blockers here: the plan does not need them, the capture does. neighbours lists the screens one hop from the screens under test, which capture also photographs so the board shows how users reach them, each with mayBlock: what the code shows may stop it (a dynamic segment without a value, no deep link). Whether a screen needs sign-in is only known when capture runs. Read-only; does not touch a device.`,
+        `Build the screen capture plan for an experiment or feature flag: which routes will be visited, the variant letters photographed on each (a flag's declared variants, as an experiment's), the deep link used for each, which dynamic route params still need values, and every blocker that would stop '${cli} capture' before it starts. Unaccepted Experiments terms and a missing CLI Key are warn-level blockers here: the plan does not need them, the capture does. neighbours lists the screens one hop from the screens under test, which capture also photographs so the board shows how users reach them, each with mayBlock: what the code shows may stop it (a dynamic segment without a value, no deep link). Whether a screen needs sign-in is only known when capture runs. Read-only; does not touch a device.`,
       inputSchema: {
         experimentKey: z
           .string()
@@ -994,15 +997,13 @@ export function createMcpServer(binding: McpBinding): McpServer {
     },
     async (args) =>
       wrapTool(async () => {
-        const consent = await fetchConsent(auth()).catch(() => null);
-        if (consent && !consent.granted) {
+        const terms = await fetchTermsStatus(auth()).catch(() => null);
+        if (terms && !terms.accepted) {
           return {
-            status: "consent_required",
-            questions: CONSENT_QUESTIONS,
-            url: await consentPageUrl(auth(), args.experimentKey),
-            cli: `${cli} capture-consent`,
+            status: "terms_required",
+            url: await experimentsPageUrl(auth()),
             instruction:
-              "Screenshot capture needs one-time consent for this App, from an owner or admin. Point the user at the URL or the CLI command. Do not re-ask these consent prompts via host structured-question tools.",
+              "Uploading screenshots needs the Experiments terms accepted for this App's Organization, by an owner or admin in the dashboard. Point the user at the URL; only a person can accept them.",
           };
         }
         return handleCaptureScreens(config(), {
@@ -1029,7 +1030,7 @@ export function createMcpServer(binding: McpBinding): McpServer {
           .any()
           .optional()
           .describe(
-            `Inline screen map with every field the dashboard requires: version, experimentKey, generatedAt, consentVersion, capture, screens and edges — the shape '${cli} capture' writes to ${EXPERIMENTS_DIR}/screens/<key>.map.json. Its shots must still be staged in ${EXPERIMENTS_DIR}/screens/.`
+            `Inline screen map with every field the dashboard requires: version, experimentKey, generatedAt, capture, screens and edges — the shape '${cli} capture' writes to ${EXPERIMENTS_DIR}/screens/<key>.map.json. Its shots must still be staged in ${EXPERIMENTS_DIR}/screens/.`
           ),
       },
     },

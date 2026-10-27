@@ -22,7 +22,6 @@ import { runResetCommand } from "./commands/reset";
 import { runDoctorCommand } from "./commands/doctor";
 import { runMcpCommand } from "./commands/mcp";
 import { runCaptureCommand } from "./commands/capture";
-import { runCaptureConsentCommand } from "./commands/capture-consent";
 import { runWhoAmICommand } from "./commands/whoami";
 import { CLI_VERSION } from "../version";
 import { STAT_FLAG_ARGS, type StatParamFlags } from "./domain/stat-params";
@@ -643,18 +642,6 @@ const mainCommand = defineCommand({
         },
       })
     ),
-    "capture-consent": guarded(
-      defineCommand({
-        meta: {
-          name: "capture-consent",
-          description: "Allow screenshot upload for this App (interactive terminal only)",
-        },
-        args: {},
-        async run() {
-          await runCaptureConsentCommand(commandConfig());
-        },
-      })
-    ),
     stats: guarded(
       defineCommand({
         meta: {
@@ -1066,7 +1053,7 @@ const mainCommand = defineCommand({
 /** What `--help` prints below a command's options, by command name. */
 export const USAGE_REQUIREMENTS: Record<string, string> = {
   capture:
-    "An Expo Router app with a URL scheme, a development build running on a booted simulator or emulator (with Metro), a CLI Key (login), and screenshot consent (capture-consent).",
+    "An Expo Router app with a URL scheme, a development build running on a booted simulator or emulator (with Metro), a CLI Key (login), and the Experiments terms accepted in the dashboard by an owner or admin.",
 };
 
 /** citty's usage, plus the command's requirements. */

@@ -1,60 +1,23 @@
 import type { ScreenMap } from "../types/screen-map";
 import { experimentsApiUrl, dashboardHeaders, type DashboardAuth } from "../dashboardApi";
-import {
-  DashboardHttpError,
-  dashboardFetch,
-  experimentPageUrl,
-  experimentsPageUrl,
-  readJson,
-} from "../cli/domain/dashboard";
+import { DashboardHttpError, dashboardFetch, readJson } from "../cli/domain/dashboard";
 
-type ScreenshotConsent = {
-  version: number;
-  grantedAt: string;
-  method: "dashboard" | "tty";
+/** `GET /api/experiments/terms`: the App's Organization and the Experiments terms it accepted. */
+export type ExperimentsTermsStatus = {
+  /** The Organization has an acceptance of `requiredVersion`. */
+  accepted: boolean;
+  requiredVersion: string;
+  /** The newest version the Organization accepted, or null. */
+  acceptedVersion: string | null;
+  documents: { termsUrl: string; dpaUrl: string; trainingUrl: string };
+  /** The training switch's current state; null before the first acceptance. */
+  trainingEnabled: boolean | null;
 };
 
-export type ConsentStatus = {
-  granted: boolean;
-  requiredVersion: number;
-  consent: ScreenshotConsent | null;
-};
-
-export const CONSENT_QUESTIONS = [
-  "Is this a mobile app development environment, with no sensitive or production data on the simulator or device?",
-  "Do you agree to upload screenshots of this app to Detour, where every Member of this Organization can see them?",
-] as const;
-
-/**
- * Where a Member grants Screenshot Consent: the Screens section of an
- * experiment's page, or the App's experiments list when no key is at hand.
- */
-export function consentPageUrl(auth?: DashboardAuth, experimentKey?: string): Promise<string> {
-  return experimentKey
-    ? experimentPageUrl(experimentKey, auth)
-    : experimentsPageUrl(auth);
-}
-
-export async function fetchConsent(auth?: DashboardAuth): Promise<ConsentStatus> {
-  return readJson<ConsentStatus>(
-    await dashboardFetch(`${experimentsApiUrl()}/consent/screenshots`, { headers: dashboardHeaders(auth) })
-  );
-}
-
-/** Only ever called from a TTY-gated command; the MCP server cannot reach it. */
-export async function grantConsent(
-  auth?: DashboardAuth
-): Promise<{ consent: ScreenshotConsent }> {
-  return readJson<{ consent: ScreenshotConsent }>(
-    await dashboardFetch(`${experimentsApiUrl()}/consent/screenshots`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-      body: JSON.stringify({
-        devEnvNoSensitiveData: true,
-        uploadScreenshots: true,
-        method: "tty",
-      }),
-    })
+/** Read-only: an owner or admin accepts the terms in the dashboard's Experiments tab, never the CLI. */
+export async function fetchTermsStatus(auth?: DashboardAuth): Promise<ExperimentsTermsStatus> {
+  return readJson<ExperimentsTermsStatus>(
+    await dashboardFetch(`${experimentsApiUrl()}/terms`, { headers: dashboardHeaders(auth) })
   );
 }
 
