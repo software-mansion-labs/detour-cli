@@ -37,15 +37,16 @@ export type DeviceDriver = {
 export type ExecFn = (
   file: string,
   args: string[],
-  options?: { encoding?: "buffer" | "utf8"; maxBuffer?: number; timeout?: number }
+  options?: { encoding?: "buffer" | "utf8"; maxBuffer?: number; timeout?: number; cwd?: string }
 ) => Promise<{ stdout: string | Buffer; stderr: string | Buffer }>;
 
 const MAX_OUTPUT = 64 * 1024 * 1024;
 
-const defaultExec: ExecFn = (file, args, options) =>
+export const defaultExec: ExecFn = (file, args, options) =>
   run(file, args, {
     maxBuffer: MAX_OUTPUT,
     timeout: options?.timeout ?? 60_000,
+    ...(options?.cwd ? { cwd: options.cwd } : {}),
     ...(options?.encoding === "buffer" ? { encoding: "buffer" as const } : {}),
   }) as ReturnType<ExecFn>;
 
