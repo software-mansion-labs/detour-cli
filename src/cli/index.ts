@@ -24,6 +24,7 @@ import { runMcpCommand } from "./commands/mcp";
 import { runCaptureCommand } from "./commands/capture";
 import { runWhoAmICommand } from "./commands/whoami";
 import { runLinksFingerprintCommand } from "./commands/links-fingerprint";
+import { parsePlatform, runLinksDoctorCommand } from "./commands/links-doctor";
 import { resolveLinksTarget, type LinksTarget } from "./domain/links/target";
 import { CLI_VERSION } from "../version";
 import { STAT_FLAG_ARGS, type StatParamFlags } from "./domain/stat-params";
@@ -1070,6 +1071,33 @@ const mainCommand = defineCommand({
         description: "Deep links: check the app's link setup, read signing fingerprints, manage short links and their stats",
       },
       subCommands: {
+        doctor: guarded(
+          defineCommand({
+            meta: {
+              name: "doctor",
+              description: "Check the app's deep-link config against the AASA and assetlinks.json its link hosts serve",
+            },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              url: { type: "positional", description: "A link to check, e.g. https://acme.godetour.link/abc123/promo", required: false },
+              platform: { type: "string", description: "Check only ios or android" },
+              offline: { type: "boolean", description: "Skip every network check" },
+            },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: asBool(args["yes"] || args["ci"]), force: false, json });
+              const url = asString(args["url"]);
+              const platform = parsePlatform(asString(args["platform"]));
+              await runLinksDoctorCommand(ui, linksTarget(args), {
+                json,
+                ...(url ? { url } : {}),
+                ...(platform ? { platform } : {}),
+                ...(asBool(args["offline"]) ? { offline: true } : {}),
+              });
+            },
+          })
+        ),
         fingerprint: guarded(
           defineCommand({
             meta: {
