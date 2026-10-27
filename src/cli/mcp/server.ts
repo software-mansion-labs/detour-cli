@@ -40,6 +40,7 @@ import {
   validateExperimentName,
 } from "../domain/experiment-name";
 import { MCP_PROMPTS } from "./prompts";
+import { LINKS_TOOL_NAMES, registerLinksTools } from "./links-tools";
 import {
   handleCaptureScreens,
   handleConcludeExperiment,
@@ -76,6 +77,7 @@ export const MCP_TOOL_NAMES = [
   "capture_screens",
   "publish_screen_map",
   "get_experiment_screens",
+  ...LINKS_TOOL_NAMES,
 ] as const;
 
 /** The server's instructions, with every command spelled as `cli`, the prefix from `resolveCliCommand`. */
@@ -1097,6 +1099,8 @@ export function createMcpServer(binding: McpBinding): McpServer {
       async (args) => def.build(args as never, cli)
     );
   }
+
+  registerLinksTools(server, binding);
 
   patchPromptGetArgumentDefaults(server);
 
