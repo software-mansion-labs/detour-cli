@@ -1,7 +1,7 @@
 /** The ownership rules every prompt opens with; `cli` is the prefix from `resolveCliCommand`. */
 export function boundary(cli: string): string {
   return `## Ownership boundary & Host LLM Guidance
-- **This MCP server (\`detour-experiments\`)** is bound to one app's detour-experiments.config.json. Its tools create files, read the registry, and report on existing code; they return exactly what the matching \`${cli} … --json\` command prints. Prefer them over shelling out.
+- **This MCP server (\`detour-experiments\`)** is bound to one app's detour-experiments.config.json for its experiment tools; the links tools (run_links_doctor, get_signing_fingerprints, the short-link and stats tools) need no config and take projectDir and appId. Its tools create files, read the registry, and report on existing code; they return exactly what the matching \`${cli} … --json\` command prints. Prefer them over shelling out.
 - **Detour Experiments CLI** is the complete no-MCP fallback (\`${cli} init|new|doctor|conclude|stats|pause|continue --json\`). It never connects to an LLM.
 - **You (the host LLM)** make every edit to existing code: implementing a variant, cleaning up leftovers, wiring setup. The tools say exactly where; do not re-discover with grep what a tool result already located.
 - Never claim local files changed unless a tool result reported it or you edited them yourself.
