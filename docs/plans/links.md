@@ -8,6 +8,22 @@ on a **Done** you can check.
 Two repos are involved: this one and `detour-website` (branch `darwin-integration-v2`). The backend
 milestone is one PR there. M1, M2 and M4 do not depend on it.
 
+## Status
+
+Every milestone is implemented: B1–B5 on `detour-website` branch `feat/links-cli-auth`, M1–M6 on this repo's
+branch `feat/links`. Where the code differs from the text below, the code is right:
+
+- `links fingerprint` returns one entry per key, `{ sha256, dashboardField, signs, sources[] }`: two sources
+  that share a key share an entry. `./gradlew signingReport` runs only with `--gradle`, as it can take minutes.
+- `assetlinks-fingerprint-missing` is a `warn`: the missing key is usually a debug key, and release builds may
+  still verify.
+- Checks found while building, now in the catalogue: `host-placeholder`, `url-host-unknown`,
+  `ios-bundle-id-unknown`, `project-debug-keystore-missing`, and the `device-*` checks.
+- On Android, `pm get-app-links` prints the installed app's `Signatures`, so `--device` reads the key from there
+  and pulls the APK only when that line is missing. When a permission prompt covers the app, `am start -W`
+  names the prompt, so the probe reads the top task's package from `dumpsys activity activities`.
+- The `--debug-link` report has its own `Activity:` lines, so the probe reads the last `package/activity` one.
+
 ## Ground rules
 
 These apply to every milestone.
@@ -343,11 +359,23 @@ Every check `links doctor` can report. "Needs" says what the check depends on.
 | `android-extra-host` | warn | the manifest has a host Detour does not serve: on Android ≤ 11 it breaks verification of every host | network |
 | `assetlinks-redirect` / `assetlinks-not-configured` / `assetlinks-unreachable` | error | as for the AASA | network |
 | `assetlinks-package-missing` | error | no entry with this `package_name` | network |
-| `assetlinks-fingerprint-missing` | error | a local fingerprint from M1 is not listed | network, M1 |
+| `assetlinks-fingerprint-missing` | warn | a local fingerprint from M1 is not listed | network, M1 |
 | `dal-not-linked` | warn | Google's `assetlinks:check` does not return `linked` (cached for 10–60 min) | network |
 | `jdk-missing` | warn | no `keytool`, so fingerprints were not checked | |
 | `sdk-missing` | warn | no Detour SDK in the dependencies | |
 | `sdk-credentials-missing` | warn | no `EXPO_PUBLIC_DETOUR_APP_ID` or `EXPO_PUBLIC_DETOUR_API_KEY` in `.env*` (React Native) | |
 | `host-mismatch` | error | the local hosts do not include the App's `linkHost` | login, B3 |
+| `host-placeholder` | error | a host is still `<your-org>.godetour.link` or similar from the docs | |
+| `url-host-unknown` | error | the given `url` is on a host the app is not set up for | `url` |
+| `ios-bundle-id-unknown` | warn | no bundle ID was found, so the AASA was not checked for the app | |
+| `project-debug-keystore-missing` | info | an Expo or React Native app has no `android/app/debug.keystore` yet | |
+| `device-app-not-installed` | error | the app is not on the simulator or device | `--device` |
+| `device-team-id-mismatch` | error | the simulator's `swc.db` has the app under a Team ID the AASA does not list | `--device` |
+| `device-aasa-error` | error | the simulator's last AASA fetch failed (`lastErrorJSON`) | `--device` |
+| `device-host-not-declared` | error | `pm get-app-links` lists no state for the host | `--device` |
+| `device-domain-unverified` | error | the host's state is not `verified`, `approved` or `system_configured` | `--device` |
+| `device-assetlinks-unavailable` | error | the host serves no `assetlinks.json` | `--device` |
+| `device-fingerprint-mismatch` | error | the installed app's key is not in `assetlinks.json` | `--device` |
+| `device-link-resolution` | info | Android 17+ `--debug-link` explains the resolution | `--device` |
 | `swc-entry-pending` | info | the simulator has not verified the host yet | `--device` |
 | `device-result-unknown` | info | the device output was not recognized | `--device` |

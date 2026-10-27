@@ -62,6 +62,22 @@ const { enabled } = useFeatureFlag(DarkMode);
 
 `init` and `login` need a terminal. Before the first experiment or flag, an owner or admin of your Organization accepts the Experiments terms in the dashboard's Experiments tab. A coding agent runs the other steps through the MCP server. See [MCP Quickstart](https://detour.swmansion.com/docs/experiments/getting-started/mcp-quickstart/).
 
+## Links
+
+The `links` commands work in any app with Detour links, React Native, Expo, native iOS and Android or Flutter, and need no `detour-experiments.config.json`. Each one has an MCP tool that returns what the command prints with `--json`.
+
+```bash
+detour-experiments links doctor                                   # local config vs the AASA and assetlinks.json Detour serves
+detour-experiments links doctor https://acme.godetour.link/abc123/promo --device  # open it on a simulator or device: app or browser, and why
+detour-experiments links fingerprint                               # Android SHA-256 for the dashboard, and which builds each key signs
+detour-experiments links fingerprint --push                        # send them to the dashboard
+detour-experiments links create "/products/42?ref=summer" --name "Summer sale"
+detour-experiments links list
+detour-experiments links stats --type links --short-link Xy12
+```
+
+`links doctor` and `links fingerprint` need no login. The other commands use the CLI Key from `login` and act on the App from `--app-id`, the config, `EXPO_PUBLIC_DETOUR_APP_ID`, or the only stored App. Every `links doctor --device` run counts as a click in the stats. For a guided setup, a coding agent uses the MCP prompt `setup-deep-links`.
+
 ## Guides
 
 - [Add a Feature Flag](https://detour.swmansion.com/docs/experiments/getting-started/add-a-flag/)

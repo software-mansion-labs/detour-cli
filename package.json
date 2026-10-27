@@ -1,7 +1,7 @@
 {
   "name": "@swmansion/detour-cli",
   "version": "0.6.2",
-  "description": "CLI and MCP server for setting up Detour Experiments (A/B tests and Feature Flags) in Expo and React Native apps",
+  "description": "CLI and MCP server for Detour: Experiments (A/B tests and Feature Flags) in Expo and React Native apps, and deep links (link checks, signing fingerprints, short links and stats)",
   "license": "MIT",
   "repository": {
     "type": "git",
