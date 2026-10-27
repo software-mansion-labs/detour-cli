@@ -1309,8 +1309,17 @@ const mainCommand = defineCommand({
   },
 });
 
-/** What `--help` prints below a command's options, by command name. */
+/** What `--help` prints below a command's options, by command name, or `parent name` for a subcommand. */
 export const USAGE_REQUIREMENTS: Record<string, string> = {
+  "links doctor":
+    "Nothing for the file and network checks. With --device: a booted iOS simulator (Xcode) or a device in adb devices, with the app installed.",
+  "links fingerprint": "A JDK (keytool). With --apk: Android SDK build-tools (apksigner). With --push: a CLI Key (login) of an owner or admin.",
+  "links list": "A CLI Key (login) for the App.",
+  "links create": "A CLI Key (login) of an owner or admin. The free plan holds 50 short links.",
+  "links update": "A CLI Key (login) of an owner or admin.",
+  "links delete": "A CLI Key (login) of an owner or admin.",
+  "links base": "A CLI Key (login) for the App.",
+  "links stats": "A CLI Key (login) for the App. --type links and --type events need a paid plan.",
   capture:
     "An Expo Router app with a URL scheme, a development build running on a booted simulator or emulator (with Metro), a CLI Key (login), and the Experiments terms accepted in the dashboard by an owner or admin.",
 };
@@ -1318,7 +1327,8 @@ export const USAGE_REQUIREMENTS: Record<string, string> = {
 /** citty's usage, plus the command's requirements. */
 export async function renderUsageWithRequirements<T extends ArgsDef>(cmd: CommandDef<T>, parent?: CommandDef<T>): Promise<string> {
   const meta = typeof cmd.meta === "function" ? await cmd.meta() : await cmd.meta;
-  const requires = meta?.name ? USAGE_REQUIREMENTS[meta.name] : undefined;
+  const parentMeta = parent ? (typeof parent.meta === "function" ? await parent.meta() : await parent.meta) : undefined;
+  const requires = meta?.name ? (USAGE_REQUIREMENTS[`${parentMeta?.name ?? ""} ${meta.name}`] ?? USAGE_REQUIREMENTS[meta.name]) : undefined;
   const usage = await renderUsage(cmd, parent);
   return requires ? `${usage}\n${pc.underline(pc.bold("REQUIRES"))}\n\n  ${requires}\n` : usage;
 }

@@ -118,7 +118,16 @@ developer taps that alert by hand. Recommend installing Argent (npx @swmansion/a
 Desktop, the Code tab's iOS Simulator pane shows the device. If you have a tool that controls the simulator, you
 may watch the device while capture runs and tap Open on that alert.
 
-The CLI and this server leave code edits to you: the tools create files and report on existing code, and the prompts (new-experiment, conclude-experiment, setup-experiments, capture-screens) say what to change.
+Links tools (Universal Links, App Links and short links; no detour-experiments.config.json needed: each takes projectDir and appId, defaulting to the bound config's directory and App):
+- run_links_doctor — compare the app's bundle ID, Team ID, associated domains, package name and intent filters with the AASA and assetlinks.json its hosts serve, Apple's CDN and Google's Digital Asset Links (reports; never edits) (CLI: ${cli} links doctor)
+- test_link_on_device — open a link on a booted iOS simulator or a connected Android device and say whether the app or the browser took it, and why; each run is a real click (CLI: ${cli} links doctor <url> --device)
+- get_signing_fingerprints — Android SHA-256 fingerprints for the dashboard, and which builds each key signs (CLI: ${cli} links fingerprint)
+- list_short_links / create_short_link / update_short_link / delete_short_link — the App's short links; confirm writes with the developer first (CLI: ${cli} links list|create|update|delete)
+- get_link_settings — the App's base link and app hash (CLI: ${cli} links base)
+- get_link_stats — daily clicks, installs and opens, per short link or per App Event (CLI: ${cli} links stats)
+The dashboard links tools need a CLI Key from \`${cli} login\` (or DETOUR_CLI_KEY); run_links_doctor and get_signing_fingerprints work without one. To set links up in an app, use the prompt \`setup-deep-links\`.
+
+The CLI and this server leave code edits to you: the tools create files and report on existing code, and the prompts (new-experiment, conclude-experiment, setup-experiments, capture-screens, setup-deep-links) say what to change.
 
 Workflow:
 1. Setup once per app: prompt \`setup-experiments\` adds <DetourExperimentsProvider> at the app root, with the registry and the App's config, which is all that flags and every kind of experiment need. Verify with run_doctor.
