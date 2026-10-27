@@ -894,6 +894,8 @@ export type WhoAmIResult = {
   role?: string | undefined;
   /** The Organization's dashboard root, ending in `/`. */
   dashboardUrl?: string | undefined;
+  /** The host the App's links use: its custom domain, else `<subdomain>.godetour.link`. Older dashboards omit it. */
+  linkHost?: string | undefined;
   /** Set when the dashboard couldn't confirm the key: offline, or an error other than a rejected key. */
   error?: string | undefined;
 };
@@ -904,6 +906,7 @@ type WhoAmIResponse = {
   organization: { id: string; name: string; subdomain: string };
   actor: { kind: string; role?: string; keyLabel?: string };
   dashboardUrl?: string;
+  linkHost?: string;
 };
 
 /** Offline, it answers from the stored credentials and sets `error`. */
@@ -941,6 +944,7 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
       organization: data.organization.name,
       ...(data.actor.role ? { role: data.actor.role } : {}),
       dashboardUrl: data.dashboardUrl ?? `${BASE_URL}/`,
+      ...(data.linkHost ? { linkHost: data.linkHost } : {}),
     };
   } catch (error) {
     return {

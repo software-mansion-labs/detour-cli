@@ -64,7 +64,7 @@ function fakeExec(answers: Record<string, string | Error>): ExecFn & { calls: st
 
 describe("links fingerprint", () => {
   it("normalizes every tool's output to uppercase colon-separated SHA-256", () => {
-    assert.equal(normalizeSha256(TEMPLATE_DEBUG.toLowerCase().replaceAll(":", "")), TEMPLATE_DEBUG);
+    assert.equal(normalizeSha256(TEMPLATE_DEBUG.toLowerCase().replace(/:/g, "")), TEMPLATE_DEBUG);
     assert.equal(normalizeSha256("5E:8F:16:06"), null);
   });
 
@@ -84,7 +84,7 @@ describe("links fingerprint", () => {
   });
 
   it("reads apksigner's lowercase digest", () => {
-    const hex = TEMPLATE_DEBUG.replaceAll(":", "").toLowerCase();
+    const hex = TEMPLATE_DEBUG.replace(/:/g, "").toLowerCase();
     assert.deepEqual(parseApksigner(`Signer #1 certificate DN: CN=Android Debug\nSigner #1 certificate SHA-256 digest: ${hex}\n`), [TEMPLATE_DEBUG]);
   });
 
