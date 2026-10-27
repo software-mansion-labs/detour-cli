@@ -59,12 +59,12 @@ These apply to every milestone.
 
 ## Decisions
 
-The default applies unless the developer chooses otherwise. Confirm D1 before M3 ships.
+The default applies unless the developer chooses otherwise.
 
-- **D1 Command name.** The binary is `detour-experiments` (`package.json` `bin`), but the proposal says
-  `detour links`. Default: add a second bin, `detour`, pointing at the same entry, and keep
-  `detour-experiments`. Until that is agreed, build everything as `detour-experiments links …`. The
-  rename is a one-line change.
+- **D1 Command name (decided).** The package is `@swmansion/detour-cli` and its only bin is `detour`, so every
+  command is `detour …` (`detour links doctor`). detour-website's `CLI_PACKAGE` and `CLI_BINARY` say the same.
+  File and directory names keep `detour-experiments`: the config file, `~/.config/detour-experiments`, and the
+  MCP server's key in editor configs.
 - **D2 Short-link delete.** The API has no delete: the dashboard deletes through the browser Supabase
   client. Default: add `DELETE` in B2 and ship `links delete` once it exists.
 - **D3 Paid stats.** `/api/analytics/stats` with `type=links` or `type=events` returns 402 on the free
@@ -102,8 +102,7 @@ The default applies unless the developer chooses otherwise. Confirm D1 before M3
   - `components/experiments/cliLogin/CliLoginSection.tsx:86, 91-95, 104-105`;
   - `CliLoginInvalidCallback.tsx:16`.
 
-  Also flag to the owner, but do not change, `CLI_PACKAGE = "@matb85/abcd"` in
-  `lib/experiments/cliCommands.ts`: it differs from the name this package publishes under.
+  In `lib/experiments/cliCommands.ts`, set `CLI_PACKAGE = "@swmansion/detour-cli"` and `CLI_BINARY = "detour"` (D1).
 
 **Done:** route tests show that on each B1 route:
 - a CLI Key of an owner or admin gets 200 on reads and writes;
@@ -317,7 +316,7 @@ returns its text.
 - `USAGE_REQUIREMENTS` entries: a JDK for `links fingerprint`; a booted simulator or connected device
   for `--device`.
 - The `package.json` description mentions links.
-- If D1 is accepted: the new bin.
+- The `detour` bin (D1).
 
 **Done:** `--help` for every `links` command shows its requirements. Every new tool name appears in
 `mcpInstructions`.

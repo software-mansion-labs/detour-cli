@@ -282,7 +282,7 @@ const mainCommand = defineCommand({
   meta: {
     name: CLI_NAME,
     description:
-      "Detour Experiments — A/B testing and feature flags for Expo and React Native (deterministic CLI, no LLM)",
+      "Detour — A/B tests, feature flags and deep links for Expo, React Native and native apps (deterministic CLI, no LLM)",
     version: CLI_VERSION,
   },
   subCommands: {
