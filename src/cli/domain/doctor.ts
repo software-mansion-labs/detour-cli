@@ -24,7 +24,7 @@ import { setupSnippet } from "./setup";
 import { toPosix } from "./screen-graph";
 
 /**
- * `detour-experiments doctor`: deterministic checks of what Detour Experiments can verify, each
+ * `detour doctor`: deterministic checks of what Detour Experiments can verify, each
  * with the fix to make. It reports; it never edits.
  */
 

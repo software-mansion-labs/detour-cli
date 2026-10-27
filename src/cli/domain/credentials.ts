@@ -13,7 +13,7 @@ export type AppCredentials = {
   cliApiKey?: string | undefined;
   /**
    * The App's Publishable Key, which the app uses as `EXPO_PUBLIC_DETOUR_API_KEY`. The CLI needs
-   * it only to log App Events (`detour-experiments mock`).
+   * it only to log App Events (`detour mock`).
    */
   detourApiKey?: string | undefined;
 };

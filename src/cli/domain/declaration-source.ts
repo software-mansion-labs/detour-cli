@@ -1,5 +1,5 @@
 /**
- * The files `detour-experiments new` writes: one declaration per experiment or flag, every
+ * The files `detour new` writes: one declaration per experiment or flag, every
  * field a literal so the CLI can read it back.
  */
 import { PACKAGE_NAME } from "../../constants";

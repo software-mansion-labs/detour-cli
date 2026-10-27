@@ -511,7 +511,7 @@ export async function runNewCommand(
   }
 
   if (!json.enabled) {
-    ui.intro(`detour-experiments new ${noun}`);
+    ui.intro(`detour new ${noun}`);
   }
   await requireTermsAccepted(auth, noun);
 

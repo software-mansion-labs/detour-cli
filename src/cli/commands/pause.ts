@@ -25,7 +25,7 @@ export async function runPauseCommand(
   const config = authFor(projectConfig);
   const json = createJsonEmitter(Boolean(opts.json), ui);
   const canAsk = !opts.yes && !json.enabled;
-  if (!json.enabled) ui.intro("detour-experiments pause");
+  if (!json.enabled) ui.intro("detour pause");
 
   let id = opts.id;
   if (!id) {
@@ -89,7 +89,7 @@ export async function runContinueCommand(
   const config = authFor(projectConfig);
   const json = createJsonEmitter(Boolean(opts.json), ui);
   const canAsk = !opts.yes && !json.enabled;
-  if (!json.enabled) ui.intro("detour-experiments continue");
+  if (!json.enabled) ui.intro("detour continue");
 
   let id = opts.id;
   if (!id) {

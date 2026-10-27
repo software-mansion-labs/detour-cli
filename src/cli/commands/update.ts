@@ -164,7 +164,7 @@ export async function runUpdateCommand(
     }));
 
   if (!json.enabled) {
-    ui.intro(`detour-experiments update — update experiment ${experimentKey}`);
+    ui.intro(`detour update — update experiment ${experimentKey}`);
   }
 
   const existing = await getExperiment(experimentKey, config);

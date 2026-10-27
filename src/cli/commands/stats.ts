@@ -30,7 +30,7 @@ export function experimentPickerLabel(
 }
 
 /**
- * `includeDev` also counts development traffic, such as `detour-experiments mock` data.
+ * `includeDev` also counts development traffic, such as `detour mock` data.
  * The stats and the experiment are fetched separately, so either failing leaves the other to show.
  */
 export async function runStatsCommand(
@@ -46,7 +46,7 @@ export async function runStatsCommand(
 ): Promise<void> {
   const config = authFor(projectConfig);
   const json = createJsonEmitter(Boolean(opts.json), ui);
-  if (!json.enabled) ui.intro("detour-experiments stats");
+  if (!json.enabled) ui.intro("detour stats");
 
   let id = opts.id;
   if (!id) {

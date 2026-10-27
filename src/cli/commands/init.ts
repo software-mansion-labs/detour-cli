@@ -23,7 +23,7 @@ type InitFlags = {
   json?: boolean;
   /** The dashboard App; otherwise picked from stored credentials, or by logging in. */
   appId?: string;
-  /** A shared package's config: no App, used only to run `detour-experiments doctor`. */
+  /** A shared package's config: no App, used only to run `detour doctor`. */
   library?: boolean;
   /** Where editor MCP configs are written; default the git toplevel. */
   editorRoot?: string;
@@ -58,7 +58,7 @@ async function installSdk(ui: CliUI, dir: string, flags: InitFlags, interactive:
   return { status: "failed", command, message };
 }
 
-/** The canonical shape that `detour-experiments new` edits. */
+/** The canonical shape that `detour new` edits. */
 const EMPTY_REGISTRY = `import { defineRegistry } from "${PACKAGE_NAME}";
 
 export default defineRegistry([]);
@@ -144,7 +144,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   const created: string[] = [];
   const rel = (file: string) => path.relative(dir, file).split(path.sep).join("/") || ".";
 
-  if (!json.enabled) ui.intro(`detour-experiments init — ${PACKAGE_NAME} v${CLI_VERSION}`);
+  if (!json.enabled) ui.intro(`detour init — ${PACKAGE_NAME} v${CLI_VERSION}`);
 
   const needsApp = !fs.existsSync(configPath) && !flags.library;
   const envApp = needsApp && !flags.appId ? readAppEnv(dir).appId : undefined;

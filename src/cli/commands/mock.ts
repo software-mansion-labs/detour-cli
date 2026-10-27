@@ -81,7 +81,7 @@ export async function runMockCommand(
   const cli = resolveCliCommand(projectConfig.dir);
 
   if (!json.enabled) {
-    ui.intro("detour-experiments mock — generate synthetic experiment data");
+    ui.intro("detour mock — generate synthetic experiment data");
   }
 
   const declared = registryEntries(projectConfig);

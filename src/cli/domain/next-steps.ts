@@ -2,7 +2,7 @@ import type { DashboardExperiment } from "./dashboard";
 import { validateExperimentKey, validateMetricName } from "./validate";
 
 /**
- * Input for what to do after `detour-experiments new` and the MCP `scaffold_experiment`. A new
+ * Input for what to do after `detour new` and the MCP `scaffold_experiment`. A new
  * experiment registers at 0% rollout, so no End User is enrolled until someone raises it.
  */
 export type NewExperimentGuidanceInput = {

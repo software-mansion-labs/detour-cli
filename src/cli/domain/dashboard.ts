@@ -578,7 +578,7 @@ export async function patchExperiment(
   return toDashboardExperiment(data.experiment);
 }
 
-/** An event as `detour-experiments mock` generates it, before it is split for upload. */
+/** An event as `detour mock` generates it, before it is split for upload. */
 export type DashboardEventInput = {
   type?: "exposure" | "outcome";
   experimentKey: string;

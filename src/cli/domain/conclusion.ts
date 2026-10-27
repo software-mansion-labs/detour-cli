@@ -1,5 +1,5 @@
 /**
- * The docblock `detour-experiments conclude` writes at the top of the restored component:
+ * The docblock `detour conclude` writes at the top of the restored component:
  * which arm won, when, and the evidence it won on.
  */
 

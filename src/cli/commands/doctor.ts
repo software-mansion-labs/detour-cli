@@ -28,7 +28,7 @@ export async function runDoctorCommand(
   const json = createJsonEmitter(Boolean(flags.json), ui);
 
   if (!json.enabled) {
-    ui.intro(flags.id ? `detour-experiments doctor — diagnosing ${flags.id}` : "detour-experiments doctor — project diagnosis");
+    ui.intro(flags.id ? `detour doctor — diagnosing ${flags.id}` : "detour doctor — project diagnosis");
   }
 
   const auth = config.appId ? { appId: config.appId, ...getCredentials(config.appId) } : undefined;

@@ -30,7 +30,7 @@ import { publishScreenMap } from "../../mcp/publish";
 import { DEV_DATA_CONFIRMED } from "./prompts/shared";
 import type { ScreenMap } from "../../types/screen-map";
 
-/** What a server is bound to: the config from `detour-experiments mcp --config`, or none. */
+/** What a server is bound to: the config from `detour mcp --config`, or none. */
 export type McpBinding = {
   config: ProjectConfig | null;
   /** The prefix from `resolveCliCommand`, for the config's directory or else the server's. */
@@ -40,7 +40,7 @@ export type McpBinding = {
 };
 
 /**
- * The config `detour-experiments mcp` serves: `--config` when given (an explicit pointer
+ * The config `detour mcp` serves: `--config` when given (an explicit pointer
  * that must load), else the nearest one above `cwd`, if any.
  */
 export function bindConfig(opts: { cwd: string; configPath?: string | undefined }): McpBinding {
@@ -174,7 +174,7 @@ function metricDefs(metrics: MetricInput[]): DashboardMetricDef[] {
   }));
 }
 
-/** `scaffold_experiment`: `detour-experiments new experiment|flag --yes --json`. */
+/** `scaffold_experiment`: `detour new experiment|flag --yes --json`. */
 export async function handleScaffoldExperiment(
   config: ProjectConfig,
   input: ScaffoldExperimentInput
@@ -220,7 +220,7 @@ export type RunDoctorInput = {
   offline?: boolean;
 };
 
-/** `run_doctor`: `detour-experiments doctor --json`. */
+/** `run_doctor`: `detour doctor --json`. */
 export async function handleRunDoctor(
   config: ProjectConfig,
   input: RunDoctorInput = {}
@@ -246,7 +246,7 @@ export type ConcludeExperimentInput = {
   force?: boolean;
 };
 
-/** `conclude_experiment`: `detour-experiments conclude <Key> [--winner <letter>] --yes --json`. */
+/** `conclude_experiment`: `detour conclude <Key> [--winner <letter>] --yes --json`. */
 export async function handleConcludeExperiment(config: ProjectConfig, input: ConcludeExperimentInput) {
   try {
     return await runConcludeCommand(toolUI(), config, {
@@ -275,7 +275,7 @@ export type MockExperimentInput = {
   [option: string]: unknown;
 };
 
-/** `mock_experiment`: `detour-experiments mock <Key> --yes --json`. */
+/** `mock_experiment`: `detour mock <Key> --yes --json`. */
 export function handleMockExperiment(config: ProjectConfig, input: MockExperimentInput) {
   const { key, id, funnelSteps, milestones, ...rest } = input;
   const experimentKey = key ?? id;

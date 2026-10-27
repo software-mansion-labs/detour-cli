@@ -24,6 +24,7 @@ import { runMcpCommand } from "./commands/mcp";
 import { runCaptureCommand } from "./commands/capture";
 import { runWhoAmICommand } from "./commands/whoami";
 import { CLI_VERSION } from "../version";
+import { CLI_NAME } from "../constants";
 import { STAT_FLAG_ARGS, type StatParamFlags } from "./domain/stat-params";
 import { VARIANT_LETTERS_RULE } from "./domain/variant-letters";
 import { errorFields } from "./domain/dashboard";
@@ -234,7 +235,7 @@ async function runNew(kind: "experiment" | "flag", args: Record<string, unknown>
 
 const mainCommand = defineCommand({
   meta: {
-    name: "detour-experiments",
+    name: CLI_NAME,
     description:
       "Detour Experiments — A/B testing and feature flags for Expo and React Native (deterministic CLI, no LLM)",
     version: CLI_VERSION,

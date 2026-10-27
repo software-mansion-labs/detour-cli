@@ -38,7 +38,7 @@ export async function runResetCommand(
   const canAsk = !yes && !json.enabled;
 
   if (!json.enabled) {
-    ui.intro("detour-experiments reset — clear collected experiment events on dashboard");
+    ui.intro("detour reset — clear collected experiment events on dashboard");
   }
 
   let experimentKey = flags.id;

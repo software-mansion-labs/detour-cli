@@ -15,7 +15,7 @@ export type ScaffoldMetricInfo = {
 
 /**
  * The on-disk contract: single upper-case letters, contiguous from A, as many as the dashboard takes.
- * `detour-experiments doctor` rejects a gap later, so one is rejected here.
+ * `detour doctor` rejects a gap later, so one is rejected here.
  */
 function normalizeVariantLetters(variants: string[] | undefined): string[] {
   if (!variants || variants.length === 0) return ["A", "B"];
@@ -86,7 +86,7 @@ function variantHeader(opts: {
     ` *   import { ${opts.exportName} } from "${opts.declarationImport}";`,
     ` *   const { logOutcome } = useExperiment(${opts.exportName});`,
     ...opts.metrics.map((metric) => ` *   ${outcomeExample(metric)}`),
-    " * Every variant must log the same metrics (detour-experiments doctor checks it).",
+    " * Every variant must log the same metrics (detour doctor checks it).",
     " */",
     "",
   ].join("\n");
