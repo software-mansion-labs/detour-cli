@@ -2,11 +2,29 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { linksDoctorReport } from "../commands/links-doctor";
 import { linksFingerprintReport } from "../commands/links-fingerprint";
+import {
+  linksBaseReport,
+  linksCreateReport,
+  linksDeleteReport,
+  linksListReport,
+  linksStatsReport,
+  linksUpdateReport,
+} from "../commands/links-short";
+import { LINK_STAT_PLATFORMS, LINK_STAT_TYPES } from "../domain/links/stats";
 import { resolveLinksTarget, type LinksTarget } from "../domain/links/target";
 import { bindingAuth, wrapTool, type McpBinding } from "./handlers";
 
 /** Every links tool, in the order `mcpInstructions` lists them. */
-export const LINKS_TOOL_NAMES = ["run_links_doctor", "get_signing_fingerprints"] as const;
+export const LINKS_TOOL_NAMES = [
+  "run_links_doctor",
+  "get_signing_fingerprints",
+  "list_short_links",
+  "create_short_link",
+  "update_short_link",
+  "delete_short_link",
+  "get_link_settings",
+  "get_link_stats",
+] as const;
 
 const projectDirSchema = z
   .string()
@@ -71,6 +89,109 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
           ...(args.apk ? { apk: args.apk } : {}),
           ...(args.gradle ? { gradle: true } : {}),
           ...(args.variant ? { variant: args.variant } : {}),
+        })
+      )
+  );
+  const metadataSchema = z
+    .record(z.string(), z.unknown())
+    .describe("Link preview metadata: { title?, description?, openGraph?: { title?, description?, url?, images?: [{ url, alt? }] }, twitter?: { card?, title?, description?, images?: [{ url }] } }");
+  const refSchema = z.string().describe("The short link's id, hash or URL");
+  const writeNote = "Confirm with the developer before calling.";
+
+  server.registerTool(
+    "list_short_links",
+    {
+      description: `The App's short links, newest first (at most 1000), each with url, parameters (the path and query it opens), name, metadata, id and hash. search filters by name, parameters, URL or hash. Needs a CLI Key (${cli} login). Equivalent to ${cli} links list --json.`,
+      inputSchema: { appId: appIdSchema, search: z.string().optional() },
+    },
+    async (args) => wrapTool(() => linksListReport(linksTargetFor(binding, args), args.search ? { search: args.search } : {}))
+  );
+
+  server.registerTool(
+    "create_short_link",
+    {
+      description: `Create a short link on the App's link host. parameters is the path and query the link opens in the app, e.g. "/products/42?ref=summer". The free plan holds 50 short links. ${writeNote} Equivalent to ${cli} links create --json.`,
+      inputSchema: {
+        appId: appIdSchema,
+        parameters: z.string().min(1).describe('The path and query the link opens, e.g. "/products/42?ref=summer"'),
+        name: z.string().optional().describe("A label shown in the dashboard"),
+        metadata: metadataSchema.optional(),
+      },
+    },
+    async (args) =>
+      wrapTool(() =>
+        linksCreateReport(linksTargetFor(binding, args), {
+          parameters: args.parameters,
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.metadata !== undefined ? { metadata: args.metadata } : {}),
+        })
+      )
+  );
+
+  server.registerTool(
+    "update_short_link",
+    {
+      description: `Change a short link's parameters, name or metadata. Absent fields stay as they are; null clears name or metadata. The URL never changes. ${writeNote} Equivalent to ${cli} links update --json.`,
+      inputSchema: {
+        appId: appIdSchema,
+        ref: refSchema,
+        parameters: z.string().min(1).optional(),
+        name: z.string().nullable().optional(),
+        metadata: metadataSchema.nullable().optional(),
+      },
+    },
+    async (args) =>
+      wrapTool(() =>
+        linksUpdateReport(linksTargetFor(binding, args), {
+          ref: args.ref,
+          ...(args.parameters !== undefined ? { parameters: args.parameters } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.metadata !== undefined ? { metadata: args.metadata } : {}),
+        })
+      )
+  );
+
+  server.registerTool(
+    "delete_short_link",
+    {
+      description: `Delete a short link; whoever opens it afterwards gets the App's fallback. It cannot be undone. ${writeNote} Equivalent to ${cli} links delete --yes --json.`,
+      inputSchema: { appId: appIdSchema, ref: refSchema },
+    },
+    async (args) => wrapTool(() => linksDeleteReport(linksTargetFor(binding, args), { ref: args.ref }))
+  );
+
+  server.registerTool(
+    "get_link_settings",
+    {
+      description: `The App's base link: url (https://<host>/<appHash>), app_hash, the fallback redirect_url and how parameters pass through. Equivalent to ${cli} links base --json.`,
+      inputSchema: { appId: appIdSchema },
+    },
+    async (args) => wrapTool(() => linksBaseReport(linksTargetFor(binding, args)))
+  );
+
+  server.registerTool(
+    "get_link_stats",
+    {
+      description: `Daily link stats, one row per day. type overview (default): clicks, opens of the installed app, fallback redirects, organic and non-organic installs, retention. type links: per short link and parameter (short_link, path, clicks, matched_installs, fallbacks); shortLink filters those rows. type events: App Events per name and platform. links and events need a paid plan. The range defaults to the last 30 days and is at most 120. meta.truncated means more rows exist: pass all: true. Equivalent to ${cli} links stats --json.`,
+      inputSchema: {
+        appId: appIdSchema,
+        type: z.enum(LINK_STAT_TYPES).optional(),
+        since: z.string().optional().describe("First day, e.g. 2026-10-01"),
+        until: z.string().optional().describe("Last day (default: today)"),
+        platform: z.enum(LINK_STAT_PLATFORMS).optional(),
+        shortLink: z.string().optional().describe("A short link's hash or URL; implies type links"),
+        all: z.boolean().optional().describe("Every row, up to 10 000"),
+      },
+    },
+    async (args) =>
+      wrapTool(() =>
+        linksStatsReport(linksTargetFor(binding, args), {
+          ...(args.type ? { type: args.type } : {}),
+          ...(args.since ? { since: args.since } : {}),
+          ...(args.until ? { until: args.until } : {}),
+          ...(args.platform ? { platform: args.platform } : {}),
+          ...(args.shortLink ? { shortLink: args.shortLink } : {}),
+          ...(args.all ? { all: true } : {}),
         })
       )
   );

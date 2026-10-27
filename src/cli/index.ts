@@ -5,6 +5,8 @@ import {
   type ArgsDef,
   type CommandDef,
 } from "citty";
+import fs from "node:fs";
+import path from "node:path";
 import pc from "picocolors";
 import type { CliUI } from "./ui/contract";
 import { createLoggingUI } from "./ui/logging";
@@ -25,6 +27,16 @@ import { runCaptureCommand } from "./commands/capture";
 import { runWhoAmICommand } from "./commands/whoami";
 import { runLinksFingerprintCommand } from "./commands/links-fingerprint";
 import { parsePlatform, runLinksDoctorCommand } from "./commands/links-doctor";
+import {
+  runLinksBaseCommand,
+  runLinksCreateCommand,
+  runLinksDeleteCommand,
+  runLinksListCommand,
+  runLinksStatsCommand,
+  runLinksUpdateCommand,
+} from "./commands/links-short";
+import { parseMetadataArg } from "./domain/links/short-links";
+import { LINK_STAT_PLATFORMS, LINK_STAT_TYPES } from "./domain/links/stats";
 import { resolveLinksTarget, type LinksTarget } from "./domain/links/target";
 import { CLI_VERSION } from "../version";
 import { CLI_NAME } from "../constants";
@@ -187,6 +199,11 @@ const linksFlags = {
     description: "The app's directory (default: the current directory)",
   },
 };
+
+/** Reads an `@file` argument relative to the current directory. */
+function readArgFile(file: string): string {
+  return fs.readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
 
 /** The project and App a `links` command acts on. */
 function linksTarget(args: Record<string, unknown>): LinksTarget {
@@ -1136,6 +1153,140 @@ const mainCommand = defineCommand({
                 ...(asBool(args["gradle"]) ? { gradle: true } : {}),
                 ...(asBool(args["push"]) ? { push: true } : {}),
                 ...(asBool(args["production"]) ? { production: true } : {}),
+              });
+            },
+          })
+        ),
+        list: guarded(
+          defineCommand({
+            meta: { name: "list", description: "List the App's short links, newest first" },
+            args: { ...sharedFlags, ...linksFlags, search: { type: "string", description: "Only links whose name, parameters, URL or hash contain this" } },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: true, force: false, json });
+              const search = asString(args["search"]);
+              await runLinksListCommand(ui, linksTarget(args), { json, ...(search ? { search } : {}) });
+            },
+          })
+        ),
+        create: guarded(
+          defineCommand({
+            meta: { name: "create", description: "Create a short link that opens a path in the app" },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              parameters: { type: "positional", description: 'The path and query the link opens, e.g. "/products/42?ref=summer"', required: true },
+              name: { type: "string", description: "A label shown in the dashboard" },
+              metadata: { type: "string", description: "Link preview metadata as JSON, or @file with JSON" },
+            },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes, force: false, json });
+              const name = asString(args["name"]);
+              const metadata = asString(args["metadata"]);
+              await runLinksCreateCommand(ui, linksTarget(args), {
+                yes,
+                json,
+                parameters: asString(args["parameters"]) ?? "",
+                ...(name !== undefined ? { name } : {}),
+                ...(metadata !== undefined ? { metadata: parseMetadataArg(metadata, readArgFile) } : {}),
+              });
+            },
+          })
+        ),
+        update: guarded(
+          defineCommand({
+            meta: { name: "update", description: "Change a short link's parameters, name or metadata" },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              ref: { type: "positional", description: "The short link's id, hash or URL", required: true },
+              parameters: { type: "string", description: "The path and query the link opens" },
+              name: { type: "string", description: 'A new label ("" clears it)' },
+              metadata: { type: "string", description: "Link preview metadata as JSON, or @file with JSON (null clears it)" },
+              clearMetadata: { type: "boolean", description: "Remove the link preview metadata", alias: "clear-metadata" },
+            },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes, force: false, json });
+              const parameters = asString(args["parameters"]);
+              const name = asString(args["name"]);
+              const metadata = asString(args["metadata"]);
+              await runLinksUpdateCommand(ui, linksTarget(args), {
+                yes,
+                json,
+                ref: asString(args["ref"]) ?? "",
+                ...(parameters !== undefined ? { parameters } : {}),
+                ...(name !== undefined ? { name: name === "" ? null : name } : {}),
+                ...(asBool(args["clearMetadata"]) ? { metadata: null } : metadata !== undefined ? { metadata: parseMetadataArg(metadata, readArgFile) } : {}),
+              });
+            },
+          })
+        ),
+        delete: guarded(
+          defineCommand({
+            meta: { name: "delete", description: "Delete a short link (asks first; --yes skips the question)" },
+            args: { ...sharedFlags, ...linksFlags, ref: { type: "positional", description: "The short link's id, hash or URL", required: true } },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              if (json && !yes) throw new Error("links delete --json needs --yes.");
+              const ui = await createUI({ yes, force: false, json });
+              await runLinksDeleteCommand(ui, linksTarget(args), { yes, json, ref: asString(args["ref"]) ?? "" });
+            },
+          })
+        ),
+        base: guarded(
+          defineCommand({
+            meta: { name: "base", description: "Show the App's base link, app hash and fallback" },
+            args: { ...sharedFlags, ...linksFlags },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: true, force: false, json });
+              await runLinksBaseCommand(ui, linksTarget(args), { json });
+            },
+          })
+        ),
+        stats: guarded(
+          defineCommand({
+            meta: { name: "stats", description: "Daily link stats: overview, per short link (links) or per App Event (events)" },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              type: { type: "string", description: "overview (default), links or events; links and events need a paid plan" },
+              since: { type: "string", description: "First day, e.g. 2026-10-01 (default: 30 days ago)" },
+              until: { type: "string", description: "Last day (default: today); at most 120 days in all" },
+              platform: { type: "string", description: "all (default), ios or android" },
+              shortLink: { type: "string", description: "Only this short link's rows (hash or URL); implies --type links", alias: "short-link" },
+              format: { type: "string", description: "json (default) or csv, printed as the dashboard exports it" },
+              all: { type: "boolean", description: "Every row, up to 10 000, instead of the first 1000" },
+            },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: true, force: false, json });
+              const pick = <T extends string>(name: string, allowed: readonly T[]): T | undefined => {
+                const value = asString(args[name]);
+                if (value === undefined) return undefined;
+                if (!(allowed as readonly string[]).includes(value)) throw new Error(`--${name} takes ${allowed.join(", ")} (received "${value}").`);
+                return value as T;
+              };
+              const type = pick("type", LINK_STAT_TYPES);
+              const platform = pick("platform", LINK_STAT_PLATFORMS);
+              const format = pick("format", ["json", "csv"] as const);
+              const since = asString(args["since"]);
+              const until = asString(args["until"]);
+              const shortLink = asString(args["shortLink"]);
+              await runLinksStatsCommand(ui, linksTarget(args), {
+                json,
+                ...(type ? { type } : {}),
+                ...(platform ? { platform } : {}),
+                ...(format ? { format } : {}),
+                ...(since ? { since } : {}),
+                ...(until ? { until } : {}),
+                ...(shortLink ? { shortLink } : {}),
+                ...(asBool(args["all"]) ? { all: true } : {}),
               });
             },
           })

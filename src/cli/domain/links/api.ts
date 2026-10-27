@@ -53,7 +53,7 @@ export async function linksCall<T>(
   req: LinksRequest,
   method: "GET" | "POST" | "PATCH" | "DELETE",
   route: string,
-  opts: { query?: Record<string, string | undefined>; body?: unknown } = {}
+  opts: { query?: Record<string, string | undefined>; body?: unknown; text?: boolean } = {}
 ): Promise<{ data: T; headers: Headers }> {
   const url = new URL(`${BASE_URL}${route}`);
   for (const [key, value] of Object.entries(opts.query ?? {})) {
@@ -76,6 +76,7 @@ export async function linksCall<T>(
       response = await send();
     }
   }
+  if (opts.text && response.ok) return { data: (await response.text()) as T, headers: response.headers };
   return { data: await readLinksJson<T>(response, req.cli), headers: response.headers };
 }
 
