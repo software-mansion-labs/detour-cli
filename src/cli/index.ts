@@ -23,6 +23,8 @@ import { runDoctorCommand } from "./commands/doctor";
 import { runMcpCommand } from "./commands/mcp";
 import { runCaptureCommand } from "./commands/capture";
 import { runWhoAmICommand } from "./commands/whoami";
+import { runLinksFingerprintCommand } from "./commands/links-fingerprint";
+import { resolveLinksTarget, type LinksTarget } from "./domain/links/target";
 import { CLI_VERSION } from "../version";
 import { CLI_NAME } from "../constants";
 import { STAT_FLAG_ARGS, type StatParamFlags } from "./domain/stat-params";
@@ -171,6 +173,31 @@ const sharedFlags = {
     default: false,
   },
 };
+
+/** Shared by every `links` command; none of them needs detour-experiments.config.json. */
+const linksFlags = {
+  appId: {
+    type: "string" as const,
+    description: "The App to act on (default: the config's, else EXPO_PUBLIC_DETOUR_APP_ID, else the only stored App)",
+    alias: "app-id",
+  },
+  cwd: {
+    type: "string" as const,
+    description: "The app's directory (default: the current directory)",
+  },
+};
+
+/** The project and App a `links` command acts on. */
+function linksTarget(args: Record<string, unknown>): LinksTarget {
+  const configAppId = (() => {
+    try {
+      return optionalConfig()?.appId;
+    } catch {
+      return undefined;
+    }
+  })();
+  return resolveLinksTarget({ projectDir: asString(args["cwd"]), appId: asString(args["appId"]), configAppId });
+}
 
 /** Name, key and description, shared by `new experiment` and `new flag`. */
 const identityArgs = {
@@ -1038,6 +1065,55 @@ const mainCommand = defineCommand({
         },
       })
     ),
+    links: defineCommand({
+      meta: {
+        name: "links",
+        description: "Deep links: check the app's link setup, read signing fingerprints, manage short links and their stats",
+      },
+      subCommands: {
+        fingerprint: guarded(
+          defineCommand({
+            meta: {
+              name: "fingerprint",
+              description: "Print Android signing SHA-256 fingerprints for the dashboard, and which builds each key signs",
+            },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              apk: { type: "string", description: "Read the signing certificate of this APK or AAB" },
+              keystore: { type: "string", description: "Read a release keystore (needs --storepass)" },
+              alias: { type: "string", description: "With --keystore: the key alias" },
+              storepass: { type: "string", description: "With --keystore: the store password" },
+              gradle: { type: "boolean", description: "Also run ./gradlew signingReport (can take minutes)" },
+              variant: { type: "string", description: "With --gradle: only this build variant, e.g. release" },
+              push: { type: "boolean", description: "Send the fingerprints to the dashboard (asks first; needs login)" },
+              production: { type: "boolean", description: "With --push: also set the Production certificate (exactly one release key)" },
+            },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes, force: false, json });
+              const optional = (name: string) => {
+                const value = asString(args[name]);
+                return value ? { [name]: value } : {};
+              };
+              await runLinksFingerprintCommand(ui, linksTarget(args), {
+                yes,
+                json,
+                ...optional("apk"),
+                ...optional("keystore"),
+                ...optional("alias"),
+                ...optional("storepass"),
+                ...optional("variant"),
+                ...(asBool(args["gradle"]) ? { gradle: true } : {}),
+                ...(asBool(args["push"]) ? { push: true } : {}),
+                ...(asBool(args["production"]) ? { production: true } : {}),
+              });
+            },
+          })
+        ),
+      },
+    }),
     mcp: defineCommand({
       meta: {
         name: "mcp",
