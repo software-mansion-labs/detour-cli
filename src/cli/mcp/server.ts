@@ -503,7 +503,7 @@ export function createMcpServer(binding: McpBinding): McpServer {
         "Retrieve canonical step-by-step instructions, CLI recipes, and best practices for common tasks (e.g., creating experiments, concluding, debugging, mocking).",
       inputSchema: {
         goal: z
-          .enum(["new-experiment", "conclude-experiment", "setup-experiments", "capture-screens"])
+          .enum(["new-experiment", "conclude-experiment", "setup-experiments", "capture-screens", "setup-deep-links"])
           .describe("The specific workflow task you want guidance on"),
         component: z.string().optional(),
         name: z.string().optional().describe("Human-readable experiment name"),
