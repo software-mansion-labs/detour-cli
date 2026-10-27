@@ -1,6 +1,6 @@
 import type { ScreenMap } from "../types/screen-map";
 import { experimentsApiUrl, dashboardHeaders, type DashboardAuth } from "../dashboardApi";
-import { DashboardHttpError, dashboardFetch, readJson } from "../cli/domain/dashboard";
+import { DashboardHttpError, dashboardFetch, readJson, withTermsLink } from "../cli/domain/dashboard";
 
 /** `GET /api/experiments/terms`: the App's Organization and the Experiments terms it accepted. */
 export type ExperimentsTermsStatus = {
@@ -61,10 +61,19 @@ async function postMap(map: ScreenMap, auth?: DashboardAuth): Promise<void> {
 }
 
 /**
- * Uploads only what the dashboard is missing, then commits the map. A commit refused with
- * `asset_missing` re-uploads those assets and commits once more.
+ * Uploads only what the dashboard is missing, then commits the map. A refusal for unaccepted terms
+ * names the dashboard page where they are accepted.
  */
-export async function publishScreenMap(
+export function publishScreenMap(
+  map: ScreenMap,
+  assets: Map<string, Buffer>,
+  auth?: DashboardAuth
+): Promise<{ uploaded: number; skipped: number }> {
+  return withTermsLink(() => uploadAndCommit(map, assets, auth), auth);
+}
+
+/** A commit refused with `asset_missing` re-uploads those assets and commits once more. */
+async function uploadAndCommit(
   map: ScreenMap,
   assets: Map<string, Buffer>,
   auth?: DashboardAuth

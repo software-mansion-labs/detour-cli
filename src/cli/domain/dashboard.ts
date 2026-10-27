@@ -219,6 +219,21 @@ export function errorFields(error: unknown): {
   };
 }
 
+/** Adds the dashboard page where the terms are accepted to a `terms_required` refusal, as `acceptUrl` too. */
+export async function withTermsLink<T>(call: () => Promise<T>, auth?: DashboardAuth): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (!(error instanceof DashboardHttpError) || error.code !== "terms_required") throw error;
+    const acceptUrl = await experimentsPageUrl(auth).catch(() => null);
+    if (!acceptUrl) throw error;
+    throw new DashboardHttpError(error.status, error.code, `${error.message}\n${acceptUrl}`, {
+      ...error.details,
+      acceptUrl,
+    });
+  }
+}
+
 /** Appended to the dashboard's conflict when the statistical plan is locked. */
 const STAT_LOCK_HINT =
   "Real users are already in this experiment, so its statistical plan is locked. Re-run with --unlock (MCP: unlockStats: true) to change it anyway.";
@@ -494,17 +509,21 @@ export async function createExperiment(
   };
   let removedExposures = 0;
   for (;;) {
-    const data = await readJson<{
-      experiment?: ExperimentRecord;
-      existed?: boolean;
-      removedExposures?: number;
-      done?: boolean;
-    }>(
-      await dashboardFetch(`${experimentsApiUrl()}/experiments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-        body: JSON.stringify(payload),
-      })
+    const data = await withTermsLink(
+      async () =>
+        readJson<{
+          experiment?: ExperimentRecord;
+          existed?: boolean;
+          removedExposures?: number;
+          done?: boolean;
+        }>(
+          await dashboardFetch(`${experimentsApiUrl()}/experiments`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
+            body: JSON.stringify(payload),
+          })
+        ),
+      auth
     );
     if (data.experiment) {
       return {
