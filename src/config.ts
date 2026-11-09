@@ -19,3 +19,6 @@ export const APP_ID_ENV = "EXPO_PUBLIC_DETOUR_APP_ID";
 
 /** Env var naming another dashboard than the hosted one, for the CLI and MCP. */
 export const DASHBOARD_URL_ENV = "EXPO_PUBLIC_DETOUR_DASHBOARD_URL";
+
+/** Env vars holding a Vercel Deployment Protection bypass secret, for protected staging and preview dashboards. */
+export const PROTECTION_BYPASS_ENVS = ["VERCEL_PROTECTION_BYPASS", "EXPO_PUBLIC_VERCEL_PROTECTION_BYPASS"] as const;
