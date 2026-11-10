@@ -32,10 +32,7 @@ function formatIssues(issues: CaptureIssue[]): string {
   return issues.map((issue) => `${issue.message}\n  Fix: ${issue.fix}`).join("\n\n");
 }
 
-/**
- * The developer's confirmation, asked only in an interactive terminal.
- * DET-361: placeholder until the wording matching point 4.3 of the terms addendum.
- */
+/** Placeholder wording. DET-361 replaces it with the text of point 4.3 of the terms addendum. */
 const NO_REAL_DATA_CONFIRMATION =
   "Is the app on this device free of real user data, with development data only?";
 

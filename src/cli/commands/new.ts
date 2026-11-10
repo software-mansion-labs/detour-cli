@@ -9,6 +9,9 @@ import {
   getExperimentStats,
   experimentPageUrl,
   experimentsPageUrl,
+  termsAcceptStep,
+  termsNotAccepted,
+  termsRequiredError,
   DashboardHttpError,
   type DashboardExperiment,
   type DashboardMetricDef,
@@ -100,18 +103,36 @@ type KeyResolution =
 
 type Auth = { cliApiKey?: string | undefined; appId: string };
 
-/** Fails before any prompt or write while the terms are unaccepted. Offline, the create reports it. */
+/**
+ * Call before the first prompt or file write. When the terms cannot be read, it passes and the
+ * create request refuses instead.
+ */
 async function requireTermsAccepted(auth: Auth, noun: string): Promise<void> {
   if (!auth.cliApiKey) return;
   const status = await fetchTermsStatus(auth).catch(() => null);
   if (!status || status.accepted) return;
-  throw new Error(
+  const acceptUrl = await experimentsPageUrl(auth);
+  throw termsRequiredError(
     [
-      `This Organization hasn't accepted the Experiments terms, so no ${noun} can be created yet. No files were written.`,
+      `${termsNotAccepted(status.acceptedVersion)}, so no ${noun} can be created yet. No files were written.`,
       "",
-      `An owner or admin accepts them in the dashboard's Experiments tab: ${await experimentsPageUrl(auth)}`,
-      "Neither the CLI nor a coding agent can accept them: ask a person to.",
-    ].join("\n")
+      termsAcceptStep(acceptUrl),
+    ].join("\n"),
+    { acceptUrl, requiredVersion: status.requiredVersion }
+  );
+}
+
+/** The create was refused after the files were written: `requireTermsAccepted` could not read the terms. */
+function termsRefusedAfterWrite(refusal: DashboardHttpError): DashboardHttpError {
+  return new DashboardHttpError(
+    refusal.status,
+    refusal.code,
+    [
+      refusal.message,
+      "",
+      "The files were still written, and `new` refuses a key that is already declared: once the terms are accepted, create the record on the dashboard or with the create_experiment MCP tool.",
+    ].join("\n"),
+    refusal.details
   );
 }
 
@@ -641,6 +662,7 @@ export async function runNewCommand(
     registeredName = created.experiment.name;
     registeredRollout = created.experiment.rolloutPercent;
   } catch (err) {
+    if (err instanceof DashboardHttpError && err.code === "terms_required") throw termsRefusedAfterWrite(err);
     dashboardWarning = err instanceof Error ? err.message : String(err);
     if (!json.enabled) ui.note(dashboardWarning, "Dashboard record not created");
   }

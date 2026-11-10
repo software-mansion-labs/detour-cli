@@ -15,7 +15,13 @@ import {
 } from "../../mcp/device";
 import { fetchTermsStatus } from "../../mcp/publish";
 import { resolveAppDir, type ProjectConfig } from "./config";
-import { DashboardHttpError, experimentsPageUrl, listExperiments } from "./dashboard";
+import {
+  DashboardHttpError,
+  experimentsPageUrl,
+  listExperiments,
+  termsAcceptStep,
+  termsNotAccepted,
+} from "./dashboard";
 import type { AnchorWarningId } from "./anchor-pairing";
 import type { Project } from "ts-morph";
 import { openProgram } from "./program";
@@ -101,7 +107,7 @@ export type CaptureAssessment = {
   /** The Expo app's name, as iOS shows it in "Open in …?". */
   appName: string | null;
   device: DeviceInfo | null;
-  /** The Organization's acceptance of the Experiments terms; null when it could not be checked. */
+  /** Null when the terms could not be checked. */
   terms: { accepted: boolean; requiredVersion: string } | null;
   routes: string[];
   plan: ScreenPlan | null;
@@ -286,6 +292,15 @@ export function neighbourSummaries(screens: CaptureScreenPreview[]): Array<{
     });
 }
 
+/** A reply without a `code` can be a whole HTML page, so only its status is shown. */
+function termsCheckFailure(error: unknown): string {
+  if (!(error instanceof DashboardHttpError)) {
+    return `Could not reach the dashboard to check the Experiments terms: ${errText(error)}`;
+  }
+  const reason = error.code ? errText(error) : `HTTP ${error.status}`;
+  return `The dashboard did not report the Experiments terms: ${reason}`;
+}
+
 /**
  * Pre-flight assessment for screen capture. Never throws for a user-facing condition: each one
  * becomes a blocker. The dashboard is optional: it only names flags that exist remotely.
@@ -326,13 +341,14 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
       const status = await fetchTermsImpl(auth);
       terms = { accepted: status.accepted, requiredVersion: status.requiredVersion };
       if (!status.accepted) {
+        const notAccepted = termsNotAccepted(status.acceptedVersion);
         add({
           id: "terms-not-accepted",
-          level: planOnly ? "warn" : "error",
+          level: keyLevel,
           message: planOnly
-            ? "This Organization hasn't accepted the Experiments terms. The plan does not need them; running the capture does."
-            : "This Organization hasn't accepted the Experiments terms, so screenshots can't be uploaded.",
-          fix: `An owner or admin accepts them in the dashboard's Experiments tab: ${await experimentsPageUrl(auth)}. Neither the CLI nor a coding agent can accept them: ask a person to.`,
+            ? `${notAccepted}. The plan does not need them; running the capture does.`
+            : `${notAccepted}, so screenshots can't be taken or uploaded.`,
+          fix: termsAcceptStep(await experimentsPageUrl(auth)),
         });
       }
     } catch (error) {
@@ -347,9 +363,9 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
             }
           : {
               id: "terms-unknown",
-              level: "warn",
-              message: `Could not reach the dashboard to check the Experiments terms: ${errText(error)}`,
-              fix: "Capture uploads only once an owner or admin has accepted the Experiments terms in the dashboard's Experiments tab. Check again when you are online.",
+              level: keyLevel,
+              message: termsCheckFailure(error),
+              fix: "Capture runs only once the dashboard confirms that an owner or admin accepted the Experiments terms. Run it again when the dashboard answers.",
             }
       );
     }

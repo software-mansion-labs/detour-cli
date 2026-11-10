@@ -23,6 +23,8 @@ import {
   pauseExperiment,
   resetExperimentEvents,
   setRollout,
+  termsAcceptStep,
+  termsNotAccepted,
 } from "../domain/dashboard";
 import { fetchTermsStatus } from "../../mcp/publish";
 import { carryOverMetricFields } from "../domain/metric-defs";
@@ -40,6 +42,7 @@ import {
   validateExperimentName,
 } from "../domain/experiment-name";
 import { MCP_PROMPTS } from "./prompts";
+import { DEV_DATA_CONFIRMED } from "./prompts/shared";
 import {
   handleCaptureScreens,
   handleConcludeExperiment,
@@ -105,7 +108,8 @@ Screen capture tools (visual screen graph):
 - get_experiment_screens — read the captured graph back from the dashboard
 This server CANNOT drive a simulator. Screenshots are taken by '${cli} capture <Key>' against a
 booted device. Plan here, then run '${cli} capture <Key> --yes' yourself when your shell is on the
-machine with the booted device, the Experiments terms are accepted and no planned screen has a dynamic route (the CLI
+machine with the booted device, the Experiments terms are accepted, ${DEV_DATA_CONFIRMED}
+and no planned screen has a dynamic route (the CLI
 takes route values only at its prompts), or hand the command to the developer; never
 report screens as captured unless a tool or command result said so. Capture requires an
 Expo Router project, a development build running on a booted device, a scheme in app.json / app.config.*,
@@ -931,19 +935,19 @@ export function createMcpServer(binding: McpBinding): McpServer {
     async () =>
       wrapTool(async () => {
         const terms = await fetchTermsStatus(auth());
+        const acceptUrl = await experimentsPageUrl(auth());
         return {
           accepted: terms.accepted,
           requiredVersion: terms.requiredVersion,
           acceptedVersion: terms.acceptedVersion,
-          acceptUrl: await experimentsPageUrl(auth()),
+          acceptUrl,
           ...(terms.accepted
             ? {}
             : {
-                acceptInstruction:
-                  "An owner or admin accepts the Experiments terms in the dashboard at acceptUrl. Only a person can accept them: point the user there.",
+                acceptInstruction: `${termsNotAccepted(terms.acceptedVersion)}. ${termsAcceptStep(acceptUrl)}`,
               }),
           instructions:
-            `To capture screenshots from a simulator/emulator, run \`${cli} capture <experimentKey> --yes\` from a shell on the machine with the booted device, or have the developer run \`${cli} capture <experimentKey>\` in their terminal.`,
+            `To capture screenshots from a simulator/emulator, run \`${cli} capture <experimentKey> --yes\` from a shell on the machine with the booted device once ${DEV_DATA_CONFIRMED}, or have the developer run \`${cli} capture <experimentKey>\` in their terminal.`,
         };
       })
   );
@@ -999,11 +1003,11 @@ export function createMcpServer(binding: McpBinding): McpServer {
       wrapTool(async () => {
         const terms = await fetchTermsStatus(auth()).catch(() => null);
         if (terms && !terms.accepted) {
+          const acceptUrl = await experimentsPageUrl(auth());
           return {
             status: "terms_required",
-            url: await experimentsPageUrl(auth()),
-            instruction:
-              "Uploading screenshots needs the Experiments terms accepted for this App's Organization, by an owner or admin in the dashboard. Point the user at the URL; only a person can accept them.",
+            acceptUrl,
+            instruction: `${termsNotAccepted(terms.acceptedVersion)}, so screenshots can't be taken or uploaded. ${termsAcceptStep(acceptUrl)}`,
           };
         }
         return handleCaptureScreens(config(), {

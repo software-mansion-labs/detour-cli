@@ -2,15 +2,18 @@ import type { ScreenMap } from "../types/screen-map";
 import { experimentsApiUrl, dashboardHeaders, type DashboardAuth } from "../dashboardApi";
 import { DashboardHttpError, dashboardFetch, readJson, withTermsLink } from "../cli/domain/dashboard";
 
-/** `GET /api/experiments/terms`: the App's Organization and the Experiments terms it accepted. */
+/**
+ * Response of `GET /api/experiments/terms`. Copy of detour-website `ExperimentsTermsStatus`
+ * (`experimentsTermsServerService.ts`); change both together.
+ */
 export type ExperimentsTermsStatus = {
-  /** The Organization has an acceptance of `requiredVersion`. */
+  /** True only for `requiredVersion`; an older acceptance does not count. */
   accepted: boolean;
   requiredVersion: string;
-  /** The newest version the Organization accepted, or null. */
+  /** Can be older than `requiredVersion`. */
   acceptedVersion: string | null;
   documents: { termsUrl: string; dpaUrl: string; trainingUrl: string };
-  /** The training switch's current state; null before the first acceptance. */
+  /** Null before the first acceptance. */
   trainingEnabled: boolean | null;
 };
 
@@ -60,10 +63,6 @@ async function postMap(map: ScreenMap, auth?: DashboardAuth): Promise<void> {
   );
 }
 
-/**
- * Uploads only what the dashboard is missing, then commits the map. A refusal for unaccepted terms
- * names the dashboard page where they are accepted.
- */
 export function publishScreenMap(
   map: ScreenMap,
   assets: Map<string, Buffer>,
@@ -72,7 +71,7 @@ export function publishScreenMap(
   return withTermsLink(() => uploadAndCommit(map, assets, auth), auth);
 }
 
-/** A commit refused with `asset_missing` re-uploads those assets and commits once more. */
+/** Uploads only the assets the dashboard lacks. On `asset_missing` it uploads those and commits again. */
 async function uploadAndCommit(
   map: ScreenMap,
   assets: Map<string, Buffer>,

@@ -198,8 +198,7 @@ function errorHint(code: string): string | undefined {
     payment_required: "This App's plan doesn't include experiments.",
     forbidden:
       "Changing experiments or screenshots needs an owner or admin; the CLI Key acts as the Member who created it.",
-    terms_required:
-      "This Organization hasn't accepted the Experiments terms. An owner or admin accepts them in the dashboard's Experiments tab; the CLI cannot.",
+    terms_required: `${termsNotAccepted()}. ${termsAcceptStep()}`,
     quota_exceeded: "A Screen Map holds at most 60 screenshots, and an App at most 250 MB.",
     payload_too_large: "A screenshot must be at most 2 MB.",
     rate_limited: "Too many requests; wait a minute and try again.",
@@ -219,7 +218,27 @@ export function errorFields(error: unknown): {
   };
 }
 
-/** Adds the dashboard page where the terms are accepted to a `terms_required` refusal, as `acceptUrl` too. */
+/** `acceptedVersion` is set when the Organization accepted only an earlier version of the terms. */
+export function termsNotAccepted(acceptedVersion?: string | null): string {
+  const earlier = acceptedVersion ? " (it accepted an earlier version)" : "";
+  return `This Organization hasn't accepted the current Experiments terms${earlier}`;
+}
+
+/** Ends with the URL when one is given, so a terminal can still open it. */
+export function termsAcceptStep(acceptUrl?: string): string {
+  const open = acceptUrl ? ` Open ${acceptUrl}` : "";
+  return `An owner or admin accepts them in the dashboard's Experiments tab; the CLI and coding agents cannot.${open}`;
+}
+
+/** The CLI's own refusal, shaped like the dashboard's so `--json` and MCP callers branch on one `code`. */
+export function termsRequiredError(
+  message: string,
+  details: { acceptUrl: string; requiredVersion: string }
+): DashboardHttpError {
+  return new DashboardHttpError(403, "terms_required", message, details);
+}
+
+/** Rethrows a `terms_required` error with the acceptance page URL in its message and `details.acceptUrl`. */
 export async function withTermsLink<T>(call: () => Promise<T>, auth?: DashboardAuth): Promise<T> {
   try {
     return await call();
@@ -545,12 +564,16 @@ export async function patchExperiment(
   auth?: DashboardAuth
 ): Promise<DashboardExperiment> {
   const { key, ...patch } = body;
-  const data = await readJson<{ experiment: ExperimentRecord }>(
-    await dashboardFetch(`${experimentsApiUrl()}/experiments/${encodeURIComponent(key)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-      body: JSON.stringify(toWriteBody(patch)),
-    })
+  const data = await withTermsLink(
+    async () =>
+      readJson<{ experiment: ExperimentRecord }>(
+        await dashboardFetch(`${experimentsApiUrl()}/experiments/${encodeURIComponent(key)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
+          body: JSON.stringify(toWriteBody(patch)),
+        })
+      ),
+    auth
   );
   return toDashboardExperiment(data.experiment);
 }

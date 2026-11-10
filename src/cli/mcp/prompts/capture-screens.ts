@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EXPERIMENTS_DIR } from "../../../config";
-import { boundary, cliInvocation, text } from "./shared";
+import { boundary, cliInvocation, DEV_DATA_CONFIRMED, text } from "./shared";
 
 export const captureScreensPrompt = {
   description:
@@ -32,7 +32,7 @@ ${cliInvocation(cli)}
 ### Who runs the capture
 **This MCP server cannot drive a simulator.** \`plan_screen_capture\` and \`capture_screens\` are read-only: they inspect the repo, check the Experiments terms, and return the exact CLI command. The screenshots are taken by \`${cli} capture\`, against a booted device.
 
-- **You may run it yourself**, as \`${cli} capture ${key} --yes\`, when all three hold: your shell runs on the machine with the booted simulator or emulator, the Experiments terms are accepted (\`get_capture_status\`), and no planned screen has a dynamic route. The CLI takes route values only at its prompts, which \`--yes\` skips, so \`routeParams\` never reach it. With \`--yes\` it needs no interactive terminal; it skips a blocked screen instead of asking, exits non-zero and does not publish.
+- **You may run it yourself**, as \`${cli} capture ${key} --yes\`, when all four hold: your shell runs on the machine with the booted simulator or emulator, the Experiments terms are accepted (\`get_capture_status\`), ${DEV_DATA_CONFIRMED}, and no planned screen has a dynamic route. The CLI takes route values only at its prompts, which \`--yes\` skips, so \`routeParams\` never reach it. With \`--yes\` it needs no interactive terminal; it skips a blocked screen instead of asking, exits non-zero and does not publish.
 - **Otherwise hand over the command** for the developer to run in their terminal, where they can retry or navigate by hand when a screen is blocked. There the CLI first asks them to confirm the device holds development data only.
 
 Either way, get the plan right first so the run works on the first try. Never report screens as captured or published unless a tool or command result said so.
