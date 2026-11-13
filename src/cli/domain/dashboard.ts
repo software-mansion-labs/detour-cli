@@ -878,6 +878,12 @@ export async function getExperimentScreens(
 }
 
 /**
+ * Copy of detour-website `AppCustomDomainStatus`: `pending` waits for DNS while links stay on the org host,
+ * `active` serves the App's links, `inactive` is assigned but does not serve.
+ */
+export type AppCustomDomain = { domain: string; status: "pending" | "active" | "inactive" };
+
+/**
  * `no_key`: there was no key or no App, so the dashboard was not asked.
  * `unverified`: the dashboard did not answer, for example offline.
  */
@@ -896,6 +902,8 @@ export type WhoAmIResult = {
   dashboardUrl?: string | undefined;
   /** The host the App's links use: its custom domain, else `<subdomain>.godetour.link`. Older dashboards omit it. */
   linkHost?: string | undefined;
+  /** The App's custom domain and its state. Older dashboards omit it. */
+  customDomain?: AppCustomDomain | undefined;
   /** Set when the dashboard couldn't confirm the key: offline, or an error other than a rejected key. */
   error?: string | undefined;
 };
@@ -907,6 +915,7 @@ type WhoAmIResponse = {
   actor: { kind: string; role?: string; keyLabel?: string };
   dashboardUrl?: string;
   linkHost?: string;
+  customDomain?: AppCustomDomain | null;
 };
 
 /** Offline, it answers from the stored credentials and sets `error`. */
@@ -945,6 +954,7 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
       ...(data.actor.role ? { role: data.actor.role } : {}),
       dashboardUrl: data.dashboardUrl ?? `${BASE_URL}/`,
       ...(data.linkHost ? { linkHost: data.linkHost } : {}),
+      ...(data.customDomain ? { customDomain: data.customDomain } : {}),
     };
   } catch (error) {
     return {

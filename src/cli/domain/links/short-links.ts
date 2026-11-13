@@ -8,6 +8,8 @@ export type ShortLink = {
   parameters: string;
   name: string | null;
   metadata: Record<string, unknown> | null;
+  /** Set on a web-only link, which always opens this page in the browser; its `parameters` is "". Older dashboards omit it. */
+  web_only_url?: string | null;
   link_id: string;
   created_at: string;
 };
@@ -31,33 +33,43 @@ export async function listShortLinks(req: LinksRequest, search?: string): Promis
   const { data } = await linksCall<ShortLink[]>(req, "GET", SHORT_LINKS);
   if (!search) return data;
   const needle = search.toLowerCase();
-  return data.filter((link) => [link.name, link.parameters, link.url, link.hash].some((field) => field?.toLowerCase().includes(needle)));
+  return data.filter((link) => [link.name, link.parameters, link.url, link.hash, link.web_only_url].some((field) => field?.toLowerCase().includes(needle)));
 }
 
+/** Exactly one of `parameters` (opens the app) and `webOnlyUrl` (opens a web page in the browser). */
 export type ShortLinkInput = {
-  parameters: string;
+  parameters?: string;
+  webOnlyUrl?: string;
   name?: string;
   metadata?: Record<string, unknown> | null;
 };
 
 export async function createShortLink(req: LinksRequest, input: ShortLinkInput): Promise<ShortLink> {
-  const { data } = await linksCall<ShortLink>(req, "POST", SHORT_LINKS, { body: input });
+  const { webOnlyUrl, ...rest } = input;
+  if (webOnlyUrl !== undefined && rest.parameters) throw new Error("A web-only link has no parameters: pass parameters or a web-only URL, not both.");
+  if (webOnlyUrl === undefined && !rest.parameters) throw new Error("Pass the parameters the link opens in the app, or a web-only URL.");
+  const body = webOnlyUrl !== undefined ? { ...rest, web_only_url: webOnlyUrl } : rest;
+  const { data } = await linksCall<ShortLink>(req, "POST", SHORT_LINKS, { body });
   return data;
 }
 
-/** Absent fields stay as they are; `null` clears `name` or `metadata`. */
+/** Absent fields stay as they are; `null` clears `name` or `metadata`. `webOnlyUrl` changes only on a web-only link. */
 export type ShortLinkUpdate = {
   id: string;
   parameters?: string;
+  webOnlyUrl?: string;
   name?: string | null;
   metadata?: Record<string, unknown> | null;
 };
 
 export async function updateShortLink(req: LinksRequest, update: ShortLinkUpdate): Promise<ShortLink> {
-  if (update.parameters === undefined && update.name === undefined && update.metadata === undefined) {
-    throw new Error("Nothing to update: pass parameters, name or metadata.");
+  const { webOnlyUrl, ...rest } = update;
+  if (rest.parameters === undefined && webOnlyUrl === undefined && rest.name === undefined && rest.metadata === undefined) {
+    throw new Error("Nothing to update: pass parameters, a web-only URL, name or metadata.");
   }
-  const { data } = await linksCall<ShortLink>(req, "PATCH", SHORT_LINKS, { body: update });
+  if (rest.parameters !== undefined && webOnlyUrl !== undefined) throw new Error("Pass parameters or a web-only URL, not both: a link opens the app or a web page.");
+  const body = webOnlyUrl !== undefined ? { ...rest, web_only_url: webOnlyUrl } : rest;
+  const { data } = await linksCall<ShortLink>(req, "PATCH", SHORT_LINKS, { body });
   return data;
 }
 

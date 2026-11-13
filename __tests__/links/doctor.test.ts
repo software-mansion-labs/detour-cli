@@ -192,4 +192,43 @@ describe("links doctor", () => {
       globalThis.fetch = saved;
     }
   });
+
+  it("reports a pending custom domain and the org host it replaced as info", async () => {
+    const saved = globalThis.fetch;
+    const domain = "links.acme.example";
+    const org = { app: { id: "app", name: "Acme" }, organization: { id: "o", name: "Acme", subdomain: "acme" }, actor: { kind: "cli" } };
+    const bothHosts: AppOverrides = {
+      ios: { associatedDomains: [`applinks:${HOST}`, `applinks:${domain}`] },
+      android: {
+        intentFilters: [
+          { action: "VIEW", autoVerify: true, data: [{ scheme: "https", host: HOST }, { scheme: "https", host: domain }], category: ["BROWSABLE", "DEFAULT"] },
+        ],
+      },
+    };
+    const auth = { appId: "app", cliApiKey: "k" };
+    const moved = { applinks: { apps: [], details: [] } };
+    try {
+      globalThis.fetch = fakeFetch({ "https://": { status: 200, body: { ...org, linkHost: HOST, customDomain: { domain, status: "pending" } } } });
+      const pending = await doctor(bothHosts, healthyRoutes(), { auth });
+      assert.deepEqual(ids(pending), ["custom-domain-pending"]);
+      assert.equal(pending.ok, true);
+
+      globalThis.fetch = fakeFetch({ "https://": { status: 200, body: { ...org, linkHost: domain, customDomain: { domain, status: "active" } } } });
+      const routes = healthyRoutes({
+        [`https://${HOST}/.well-known/apple-app-site-association`]: { status: 200, body: moved },
+        [`https://${HOST}/.well-known/assetlinks.json`]: { status: 200, body: [] },
+        [`https://${domain}/.well-known/apple-app-site-association`]: { status: 200, body: AASA },
+        [`https://app-site-association.cdn-apple.com/a/v1/${domain}`]: { status: 200, body: AASA },
+        [`https://${domain}/.well-known/assetlinks.json`]: { status: 200, body: ASSETLINKS },
+      });
+      const active = await doctor(bothHosts, routes, { auth });
+      assert.deepEqual(ids(active), ["custom-domain-old-host"]);
+      assert.equal(active.ok, true);
+
+      globalThis.fetch = fakeFetch({ "https://": { status: 200, body: { ...org, linkHost: HOST, customDomain: { domain, status: "pending" } } } });
+      assert.deepEqual(ids(await doctor({}, healthyRoutes(), { auth })), ["custom-domain-missing"]);
+    } finally {
+      globalThis.fetch = saved;
+    }
+  });
 });

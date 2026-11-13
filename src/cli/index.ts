@@ -1175,11 +1175,12 @@ const mainCommand = defineCommand({
         ),
         create: guarded(
           defineCommand({
-            meta: { name: "create", description: "Create a short link that opens a path in the app" },
+            meta: { name: "create", description: "Create a short link that opens a path in the app, or a web page with --web-only-url" },
             args: {
               ...sharedFlags,
               ...linksFlags,
-              parameters: { type: "positional", description: 'The path and query the link opens, e.g. "/products/42?ref=summer"', required: true },
+              parameters: { type: "positional", description: 'The path and query the link opens, e.g. "/products/42?ref=summer"', required: false },
+              webOnlyUrl: { type: "string", description: "Instead of parameters: a web page the link always opens in the browser", alias: "web-only-url" },
               name: { type: "string", description: "A label shown in the dashboard" },
               metadata: { type: "string", description: "Link preview metadata as JSON, or @file with JSON" },
             },
@@ -1189,10 +1190,13 @@ const mainCommand = defineCommand({
               const ui = await createUI({ yes, force: false, json });
               const name = asString(args["name"]);
               const metadata = asString(args["metadata"]);
+              const parameters = asString(args["parameters"]);
+              const webOnlyUrl = asString(args["webOnlyUrl"]);
               await runLinksCreateCommand(ui, linksTarget(args), {
                 yes,
                 json,
-                parameters: asString(args["parameters"]) ?? "",
+                ...(parameters !== undefined ? { parameters } : {}),
+                ...(webOnlyUrl !== undefined ? { webOnlyUrl } : {}),
                 ...(name !== undefined ? { name } : {}),
                 ...(metadata !== undefined ? { metadata: parseMetadataArg(metadata, readArgFile) } : {}),
               });
@@ -1201,12 +1205,13 @@ const mainCommand = defineCommand({
         ),
         update: guarded(
           defineCommand({
-            meta: { name: "update", description: "Change a short link's parameters, name or metadata" },
+            meta: { name: "update", description: "Change a short link's parameters, web-only URL, name or metadata" },
             args: {
               ...sharedFlags,
               ...linksFlags,
               ref: { type: "positional", description: "The short link's id, hash or URL", required: true },
               parameters: { type: "string", description: "The path and query the link opens" },
+              webOnlyUrl: { type: "string", description: "The web page a web-only link opens", alias: "web-only-url" },
               name: { type: "string", description: 'A new label ("" clears it)' },
               metadata: { type: "string", description: "Link preview metadata as JSON, or @file with JSON (null clears it)" },
               clearMetadata: { type: "boolean", description: "Remove the link preview metadata", alias: "clear-metadata" },
@@ -1216,6 +1221,7 @@ const mainCommand = defineCommand({
               const json = asBool(args["json"]);
               const ui = await createUI({ yes, force: false, json });
               const parameters = asString(args["parameters"]);
+              const webOnlyUrl = asString(args["webOnlyUrl"]);
               const name = asString(args["name"]);
               const metadata = asString(args["metadata"]);
               await runLinksUpdateCommand(ui, linksTarget(args), {
@@ -1223,6 +1229,7 @@ const mainCommand = defineCommand({
                 json,
                 ref: asString(args["ref"]) ?? "",
                 ...(parameters !== undefined ? { parameters } : {}),
+                ...(webOnlyUrl !== undefined ? { webOnlyUrl } : {}),
                 ...(name !== undefined ? { name: name === "" ? null : name } : {}),
                 ...(asBool(args["clearMetadata"]) ? { metadata: null } : metadata !== undefined ? { metadata: parseMetadataArg(metadata, readArgFile) } : {}),
               });

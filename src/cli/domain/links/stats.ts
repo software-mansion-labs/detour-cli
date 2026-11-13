@@ -1,4 +1,5 @@
 import { linksCall, type LinksRequest } from "./api";
+import { listShortLinks } from "./short-links";
 
 export const LINK_STAT_TYPES = ["overview", "links", "events"] as const;
 export type LinkStatType = (typeof LINK_STAT_TYPES)[number];
@@ -72,10 +73,16 @@ function statsQuery(query: LinkStatsQuery, type: LinkStatType, range: { since: s
   };
 }
 
-function matchesShortLink(row: Record<string, unknown>, ref: string): boolean {
-  const value = typeof row["short_link"] === "string" ? row["short_link"].replace(/\/+$/, "") : "";
-  const normalized = ref.replace(/\/+$/, "");
-  return value === normalized || value.endsWith(`/${normalized}`) || value.endsWith(normalized);
+function withoutTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+/** The URL stats rows name a short link by. A hash is looked up, since URLs append it to the app hash with no `/`. */
+async function shortLinkUrl(req: LinksRequest, ref: string): Promise<string> {
+  if (/^https?:\/\//i.test(ref)) return withoutTrailingSlash(ref);
+  const link = (await listShortLinks(req)).find((candidate) => candidate.hash === ref || candidate.id === ref);
+  if (!link) throw new Error(`No short link with hash or id "${ref}". For a deleted link, pass its URL.`);
+  return withoutTrailingSlash(link.url);
 }
 
 /** Daily stats rows. `--short-link` switches to `links` rows and filters them, as only they name the link. */
@@ -83,6 +90,7 @@ export async function getLinkStats(req: LinksRequest, query: LinkStatsQuery, now
   const type = query.type ?? (query.shortLink ? "links" : "overview");
   if (query.shortLink && type !== "links") throw new Error("--short-link works only with --type links.");
   const range = statsRange(query.since, query.until, now);
+  const url = query.shortLink ? await shortLinkUrl(req, query.shortLink) : undefined;
   const { data } = await linksCall<{ meta?: LinkStatsMeta; rows?: Record<string, unknown>[] } | Record<string, unknown>[]>(req, "GET", "/api/analytics/stats", {
     query: statsQuery(query, type, range, "json"),
   });
@@ -92,7 +100,7 @@ export async function getLinkStats(req: LinksRequest, query: LinkStatsQuery, now
     type,
     range,
     platform: query.platform ?? "all",
-    rows: query.shortLink ? rows.filter((row) => matchesShortLink(row, query.shortLink!)) : rows,
+    rows: url ? rows.filter((row) => typeof row["short_link"] === "string" && withoutTrailingSlash(row["short_link"]) === url) : rows,
     ...(meta ? { meta } : {}),
   };
 }

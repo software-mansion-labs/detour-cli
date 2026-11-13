@@ -55,6 +55,7 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     "run_links_doctor",
     {
       description: `Check the app's deep-link setup: read its bundle ID, Team ID, associated domains, package name and intent filters (Expo config, Xcode project, AndroidManifest.xml, Gradle), then compare them with the apple-app-site-association and assetlinks.json its link hosts serve, Apple's CDN copy, Google's Digital Asset Links verdict, the local signing keys and, when logged in, the App's link host on the dashboard. With url, also checks that iOS would open that path in the app. Every check has an id, a level and a fix; skipped lists what did not run. Equivalent to ${cli} links doctor --json. Reports only: apply the fixes yourself, then run it again until there are no errors.`,
+      annotations: { readOnlyHint: true },
       inputSchema: {
         projectDir: projectDirSchema,
         appId: appIdSchema,
@@ -98,6 +99,7 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     "get_signing_fingerprints",
     {
       description: `Android signing SHA-256 fingerprints, in the dashboard's format, with which builds each key signs and which dashboard field it belongs in (Debug Certificates or Production certificate). Reads the project's and the home debug keystore, optionally \`./gradlew signingReport\` (gradle: true, slow) and an APK or AAB. Keys it cannot read (EAS, Play App Signing) are listed in remote with where to find them. Equivalent to ${cli} links fingerprint --json. Sending fingerprints to the dashboard is CLI-only: ask the developer to run ${cli} links fingerprint --push.`,
+      annotations: { readOnlyHint: true },
       inputSchema: {
         projectDir: projectDirSchema,
         apk: z.string().optional().describe("An APK or AAB to read the signing certificate from"),
@@ -118,12 +120,14 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     .record(z.string(), z.unknown())
     .describe("Link preview metadata: { title?, description?, openGraph?: { title?, description?, url?, images?: [{ url, alt? }] }, twitter?: { card?, title?, description?, images?: [{ url }] } }");
   const refSchema = z.string().describe("The short link's id, hash or URL");
+  const webOnlyUrlSchema = z.url({ protocol: /^https?$/ }).describe("A web page the link always opens in the browser, e.g. https://acme.com/promo");
   const writeNote = "Confirm with the developer before calling.";
 
   server.registerTool(
     "list_short_links",
     {
       description: `The App's short links, newest first (at most 1000), each with url, parameters (the path and query it opens), name, metadata, id and hash. search filters by name, parameters, URL or hash. Needs a CLI Key (${cli} login). Equivalent to ${cli} links list --json.`,
+      annotations: { readOnlyHint: true },
       inputSchema: { appId: appIdSchema, search: z.string().optional() },
     },
     async (args) => wrapTool(() => linksListReport(linksTargetFor(binding, args), args.search ? { search: args.search } : {}))
@@ -132,10 +136,12 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
   server.registerTool(
     "create_short_link",
     {
-      description: `Create a short link on the App's link host. parameters is the path and query the link opens in the app, e.g. "/products/42?ref=summer". The free plan holds 50 short links. ${writeNote} Equivalent to ${cli} links create --json.`,
+      description: `Create a short link on the App's link host. Pass exactly one of parameters, the path and query the link opens in the app (e.g. "/products/42?ref=summer"), and webOnlyUrl, a web page it always opens in the browser. The free plan holds 50 short links. ${writeNote} Equivalent to ${cli} links create --json.`,
+      annotations: { destructiveHint: false },
       inputSchema: {
         appId: appIdSchema,
-        parameters: z.string().min(1).describe('The path and query the link opens, e.g. "/products/42?ref=summer"'),
+        parameters: z.string().min(1).optional().describe('The path and query the link opens, e.g. "/products/42?ref=summer"'),
+        webOnlyUrl: webOnlyUrlSchema.optional(),
         name: z.string().optional().describe("A label shown in the dashboard"),
         metadata: metadataSchema.optional(),
       },
@@ -143,7 +149,8 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     async (args) =>
       wrapTool(() =>
         linksCreateReport(linksTargetFor(binding, args), {
-          parameters: args.parameters,
+          ...(args.parameters !== undefined ? { parameters: args.parameters } : {}),
+          ...(args.webOnlyUrl !== undefined ? { webOnlyUrl: args.webOnlyUrl } : {}),
           ...(args.name !== undefined ? { name: args.name } : {}),
           ...(args.metadata !== undefined ? { metadata: args.metadata } : {}),
         })
@@ -153,11 +160,13 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
   server.registerTool(
     "update_short_link",
     {
-      description: `Change a short link's parameters, name or metadata. Absent fields stay as they are; null clears name or metadata. The URL never changes. ${writeNote} Equivalent to ${cli} links update --json.`,
+      description: `Change a short link's parameters, webOnlyUrl, name or metadata. Absent fields stay as they are; null clears name or metadata. parameters changes only on a link that opens the app, webOnlyUrl only on a web-only link. The URL never changes. ${writeNote} Equivalent to ${cli} links update --json.`,
+      annotations: { destructiveHint: true, idempotentHint: true },
       inputSchema: {
         appId: appIdSchema,
         ref: refSchema,
         parameters: z.string().min(1).optional(),
+        webOnlyUrl: webOnlyUrlSchema.optional(),
         name: z.string().nullable().optional(),
         metadata: metadataSchema.nullable().optional(),
       },
@@ -167,6 +176,7 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
         linksUpdateReport(linksTargetFor(binding, args), {
           ref: args.ref,
           ...(args.parameters !== undefined ? { parameters: args.parameters } : {}),
+          ...(args.webOnlyUrl !== undefined ? { webOnlyUrl: args.webOnlyUrl } : {}),
           ...(args.name !== undefined ? { name: args.name } : {}),
           ...(args.metadata !== undefined ? { metadata: args.metadata } : {}),
         })
@@ -177,6 +187,7 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     "delete_short_link",
     {
       description: `Delete a short link; whoever opens it afterwards gets the App's fallback. It cannot be undone. ${writeNote} Equivalent to ${cli} links delete --yes --json.`,
+      annotations: { destructiveHint: true },
       inputSchema: { appId: appIdSchema, ref: refSchema },
     },
     async (args) => wrapTool(() => linksDeleteReport(linksTargetFor(binding, args), { ref: args.ref }))
@@ -186,6 +197,7 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     "get_link_settings",
     {
       description: `The App's base link: url (https://<host>/<appHash>), app_hash, the fallback redirect_url and how parameters pass through. Equivalent to ${cli} links base --json.`,
+      annotations: { readOnlyHint: true },
       inputSchema: { appId: appIdSchema },
     },
     async (args) => wrapTool(() => linksBaseReport(linksTargetFor(binding, args)))
@@ -195,6 +207,7 @@ export function registerLinksTools(server: McpServer, binding: McpBinding): void
     "get_link_stats",
     {
       description: `Daily link stats, one row per day. type overview (default): clicks, opens of the installed app, fallback redirects, organic and non-organic installs, retention. type links: per short link and parameter (short_link, path, clicks, matched_installs, fallbacks); shortLink filters those rows. type events: App Events per name and platform. links and events need a paid plan. The range defaults to the last 30 days and is at most 120. meta.truncated means more rows exist: pass all: true. Equivalent to ${cli} links stats --json.`,
+      annotations: { readOnlyHint: true },
       inputSchema: {
         appId: appIdSchema,
         type: z.enum(LINK_STAT_TYPES).optional(),

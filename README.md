@@ -72,6 +72,7 @@ detour links doctor https://acme.godetour.link/abc123/promo --device  # open it 
 detour links fingerprint                               # Android SHA-256 for the dashboard, and which builds each key signs
 detour links fingerprint --push                        # send them to the dashboard
 detour links create "/products/42?ref=summer" --name "Summer sale"
+detour links create --web-only-url https://acme.com/promo     # always opens the page in the browser
 detour links list
 detour links stats --type links --short-link Xy12
 ```

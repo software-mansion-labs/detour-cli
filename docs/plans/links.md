@@ -364,6 +364,10 @@ Every check `links doctor` can report. "Needs" says what the check depends on.
 | `sdk-missing` | warn | no Detour SDK in the dependencies | |
 | `sdk-credentials-missing` | warn | no `EXPO_PUBLIC_DETOUR_APP_ID` or `EXPO_PUBLIC_DETOUR_API_KEY` in `.env*` (React Native) | |
 | `host-mismatch` | error | the local hosts do not include the App's `linkHost` | login, B3 |
+| `custom-domain-pending` | info | the App's custom domain waits for DNS; the doctor skips its files until it serves | login, `customDomain` in `whoami` |
+| `custom-domain-missing` | warn | the custom domain waits for DNS, and the app is not set up for it yet | login, `customDomain` in `whoami` |
+| `custom-domain-old-host` | info | the App moved to its custom domain; the doctor skips the org host still in the config | login, `customDomain` in `whoami` |
+| `custom-domain-inactive` | warn | the custom domain is assigned but does not serve (DNS or plan) | login, `customDomain` in `whoami` |
 | `host-placeholder` | error | a host is still `<your-org>.godetour.link` or similar from the docs | |
 | `url-host-unknown` | error | the given `url` is on a host the app is not set up for | `url` |
 | `ios-bundle-id-unknown` | warn | no bundle ID was found, so the AASA was not checked for the app | |

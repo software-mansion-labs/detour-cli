@@ -110,6 +110,18 @@ describe("links short links and stats", () => {
     assert.equal(calls[calls.length - 1]?.url.searchParams.get("id"), "x");
   });
 
+  it("creates and updates a web-only link with web_only_url and no parameters", async () => {
+    const { calls, fetchImpl } = recorder(dashboard);
+    await linksCreateReport(target(), { webOnlyUrl: "https://acme.com/promo" }, { fetchImpl });
+    assert.deepEqual(calls[0]?.body, { web_only_url: "https://acme.com/promo" });
+    await linksUpdateReport(target(), { ref: LINK.id, webOnlyUrl: "https://acme.com/b" }, { fetchImpl });
+    assert.deepEqual(calls[1]?.body, { id: LINK.id, web_only_url: "https://acme.com/b" });
+    await assert.rejects(linksCreateReport(target(), { parameters: "/sale", webOnlyUrl: "https://acme.com" }, { fetchImpl }), /not both/);
+    await assert.rejects(linksCreateReport(target(), {}, { fetchImpl }), /parameters the link opens/);
+    await assert.rejects(linksUpdateReport(target(), { ref: LINK.id, parameters: "/a", webOnlyUrl: "https://acme.com" }, { fetchImpl }), /not both/);
+    assert.equal(calls.length, 2);
+  });
+
   it("refuses an update with nothing to change and an unknown link", async () => {
     const { fetchImpl } = recorder(dashboard);
     await assert.rejects(linksUpdateReport(target(), { ref: LINK.id }, { fetchImpl }), /Nothing to update/);
@@ -123,7 +135,10 @@ describe("links short links and stats", () => {
     assert.equal(report.type, "links");
     assert.deepEqual(report.range, { since: "2026-09-28", until: "2026-10-27" });
     assert.deepEqual(report.rows.map((row) => row["clicks"]), [3]);
-    const query = calls[0]!.url.searchParams;
+    const byUrl = await linksStatsReport(target(), { shortLink: "https://acme.godetour.link/abc123Zz99/" }, { fetchImpl, now });
+    assert.deepEqual(byUrl.rows.map((row) => row["clicks"]), [1]);
+    await assert.rejects(linksStatsReport(target(), { shortLink: "y12" }, { fetchImpl, now }), /No short link with hash or id "y12"/);
+    const query = calls.find((call) => call.url.pathname === "/api/analytics/stats")!.url.searchParams;
     assert.equal(query.get("type"), "links");
     assert.equal(query.get("envelope"), "true");
     assert.equal(query.get("startDate"), "2026-09-28");
@@ -191,6 +206,13 @@ describe("links MCP twins", () => {
     const client = await connectedClient(os.tmpdir());
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     for (const name of LINKS_TOOL_NAMES) assert.ok(names.includes(name), name);
+  });
+
+  it("marks delete_short_link destructive and the read tools read-only", async () => {
+    const client = await connectedClient(os.tmpdir());
+    const annotations = Object.fromEntries((await client.listTools()).tools.map((tool) => [tool.name, tool.annotations]));
+    assert.equal(annotations["delete_short_link"]?.destructiveHint, true);
+    assert.equal(annotations["list_short_links"]?.readOnlyHint, true);
   });
 
   it("returns what the command prints with --json, without a detour-experiments config", async () => {

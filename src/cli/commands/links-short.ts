@@ -38,6 +38,7 @@ export async function linksCreateReport(target: LinksTarget, input: ShortLinkInp
 export type LinksUpdateInput = {
   ref: string;
   parameters?: string;
+  webOnlyUrl?: string;
   name?: string | null;
   metadata?: Record<string, unknown> | null;
 };
@@ -49,6 +50,7 @@ export async function linksUpdateReport(target: LinksTarget, input: LinksUpdateI
   const shortLink = await updateShortLink(req, {
     id,
     ...(input.parameters !== undefined ? { parameters: input.parameters } : {}),
+    ...(input.webOnlyUrl !== undefined ? { webOnlyUrl: input.webOnlyUrl } : {}),
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
   });
@@ -75,8 +77,12 @@ export async function linksStatsReport(target: LinksTarget, query: LinkStatsQuer
   return { ok: true, command: "links stats", ...stats };
 }
 
+function describeTarget(target: { parameters?: string; webOnlyUrl?: string | null | undefined }): string {
+  return target.webOnlyUrl ? `${target.webOnlyUrl} in the browser` : (target.parameters ?? "");
+}
+
 function describeShortLink(link: ShortLink): string {
-  return [`${link.url}${link.name ? `  ${link.name}` : ""}`, `  opens ${link.parameters}`, `  id ${link.id} · created ${link.created_at.slice(0, 10)}`].join("\n");
+  return [`${link.url}${link.name ? `  ${link.name}` : ""}`, `  opens ${describeTarget({ parameters: link.parameters, webOnlyUrl: link.web_only_url })}`, `  id ${link.id} · created ${link.created_at.slice(0, 10)}`].join("\n");
 }
 
 async function confirmWrite(ui: CliUI, yes: boolean | undefined, question: string): Promise<void> {
@@ -95,9 +101,10 @@ export async function runLinksListCommand(ui: CliUI, target: LinksTarget, input:
 
 export async function runLinksCreateCommand(ui: CliUI, target: LinksTarget, input: ShortLinkInput & { yes?: boolean; json?: boolean }): Promise<void> {
   const json = createJsonEmitter(Boolean(input.json), ui);
-  if (!json.enabled) await confirmWrite(ui, input.yes, `Create a short link that opens ${input.parameters}?`);
+  if (!json.enabled) await confirmWrite(ui, input.yes, `Create a short link that opens ${describeTarget(input)}?`);
   const report = await linksCreateReport(target, {
-    parameters: input.parameters,
+    ...(input.parameters !== undefined ? { parameters: input.parameters } : {}),
+    ...(input.webOnlyUrl !== undefined ? { webOnlyUrl: input.webOnlyUrl } : {}),
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
   });

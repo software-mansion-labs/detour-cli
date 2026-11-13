@@ -1,6 +1,6 @@
 import type { DashboardAuth } from "../../../dashboardApi";
 import type { ExecFn } from "../../../mcp/device";
-import { getWhoAmI } from "../dashboard";
+import { getWhoAmI, type AppCustomDomain } from "../dashboard";
 import type { DoctorCheck } from "../doctor";
 import { detailMatchesUrl, findAppDetails, parseAasa, type Aasa } from "./aasa";
 import { readFingerprints } from "./fingerprint";
@@ -42,6 +42,7 @@ export type LinksDoctorReport = {
 
 const DASHBOARD_IOS = "Dashboard › App configuration › iOS (Bundle ID and Team ID)";
 const DASHBOARD_ANDROID = "Dashboard › App configuration › Android (Package Name and SHA-256 certificates)";
+const DASHBOARD_CUSTOM_DOMAIN = "Dashboard › Settings › Custom domain";
 
 /** A host copied from the docs and never filled in, e.g. `<your-org>.godetour.link`. */
 export function isPlaceholderHost(host: string): boolean {
@@ -98,7 +99,48 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
 
-async function iosChecks(opts: LinksDoctorOptions, url: URL | undefined, skipped: string[]): Promise<DoctorCheck[]> {
+/** Hosts a move to a custom domain leaves without the App's files, each skipped with an info check saying why. */
+function customDomainChecks(hosts: string[], linkHost: string, customDomain: AppCustomDomain): { checks: DoctorCheck[]; moving: Set<string> } {
+  const domain = customDomain.domain.toLowerCase();
+  const moving = new Set<string>();
+  const checks: DoctorCheck[] = [];
+  if (customDomain.status === "inactive") {
+    checks.push({
+      id: "custom-domain-inactive",
+      level: "warn",
+      message: `${domain} is assigned to the App but does not serve: its DNS no longer points at Detour, or the plan no longer includes custom domains.`,
+      fix: `Check the domain in ${DASHBOARD_CUSTOM_DOMAIN}.`,
+    });
+  } else if (customDomain.status === "pending" && hosts.length > 0 && !hosts.includes(domain)) {
+    checks.push({
+      id: "custom-domain-missing",
+      level: "warn",
+      message: `The App is moving to ${domain}, which waits for DNS, but the app is set up only for ${hosts.join(", ")}. Builds without it stop opening links once the domain serves.`,
+      fix: `Add ${domain} next to ${linkHost} in the app's associated domains and intent filters.`,
+    });
+  } else if (customDomain.status === "pending") {
+    moving.add(domain);
+    checks.push({
+      id: "custom-domain-pending",
+      level: "info",
+      message: `${domain} waits for DNS, so it serves no AASA or assetlinks.json yet; the App's links stay on ${linkHost} until then.`,
+      fix: `Keep both hosts, so this build opens links after the move. Android 11 and lower verify App Links only once ${domain} serves.`,
+    });
+  } else {
+    for (const host of hosts.filter((h) => h !== domain && isDetourHost(h))) {
+      moving.add(host);
+      checks.push({
+        id: "custom-domain-old-host",
+        level: "info",
+        message: `The App's links moved to ${domain}, so ${host} no longer serves this app's AASA and assetlinks.json entries.`,
+        fix: `Remove ${host} from the associated domains and intent filters in the next build: on Android 11 and lower it stops ${domain} from verifying.`,
+      });
+    }
+  }
+  return { checks, moving };
+}
+
+async function iosChecks(opts: LinksDoctorOptions, url: URL | undefined, skipped: string[], moving: Set<string>): Promise<DoctorCheck[]> {
   const ios = opts.project.ios;
   const checks: DoctorCheck[] = [];
   const domainsFile = ios?.sources.associatedDomains;
@@ -153,7 +195,7 @@ async function iosChecks(opts: LinksDoctorOptions, url: URL | undefined, skipped
   }
 
   let teamFromAasa: string | undefined;
-  for (const host of iosHosts(ios).filter((h) => !isPlaceholderHost(h))) {
+  for (const host of iosHosts(ios).filter((h) => !isPlaceholderHost(h) && !moving.has(h))) {
     const origin = await fetchWellKnown(host, "apple-app-site-association", opts.fetchImpl);
     const problems = fetchProblems(origin, "aasa", host, "apple-app-site-association");
     checks.push(...problems);
@@ -232,7 +274,7 @@ function appMissing(aasa: Aasa, host: string, bundleId: string, teamId: string |
   };
 }
 
-async function androidChecks(opts: LinksDoctorOptions, skipped: string[], linkHost?: string): Promise<DoctorCheck[]> {
+async function androidChecks(opts: LinksDoctorOptions, skipped: string[], moving: Set<string>, linkHost?: string): Promise<DoctorCheck[]> {
   const android = opts.project.android;
   const checks: DoctorCheck[] = [];
   const file = android?.sources.intentFilters;
@@ -258,7 +300,7 @@ async function androidChecks(opts: LinksDoctorOptions, skipped: string[], linkHo
     });
   }
 
-  const hosts = androidHosts(android).filter((h) => !isPlaceholderHost(h));
+  const hosts = androidHosts(android).filter((h) => !isPlaceholderHost(h) && !moving.has(h));
   if (opts.offline) {
     skipped.push("assetlinks.json and Digital Asset Links checks (offline)");
     return checks;
@@ -384,6 +426,7 @@ export async function runLinksDoctor(opts: LinksDoctorOptions): Promise<LinksDoc
   }
 
   let linkHost: string | undefined;
+  let moving = new Set<string>();
   if (opts.offline) {
     skipped.push("dashboard link host (offline)");
   } else if (!opts.auth?.cliApiKey || !opts.auth.appId) {
@@ -401,10 +444,15 @@ export async function runLinksDoctor(opts: LinksDoctorOptions): Promise<LinksDoc
         fix: `Use ${linkHost} in the app's associated domains and intent filters.`,
       });
     }
+    if (linkHost && whoami.customDomain) {
+      const transition = customDomainChecks(hosts, linkHost.toLowerCase(), whoami.customDomain);
+      checks.push(...transition.checks);
+      moving = transition.moving;
+    }
   }
 
-  if (wantIos && (hasIos || opts.platform === "ios")) checks.push(...(await iosChecks(opts, url, skipped)));
-  if (wantAndroid && (hasAndroid || opts.platform === "android")) checks.push(...(await androidChecks(opts, skipped, linkHost)));
+  if (wantIos && (hasIos || opts.platform === "ios")) checks.push(...(await iosChecks(opts, url, skipped, moving)));
+  if (wantAndroid && (hasAndroid || opts.platform === "android")) checks.push(...(await androidChecks(opts, skipped, moving, linkHost)));
   checks.push(...sdkChecks(opts.project));
 
   return { ok: !checks.some((check) => check.level === "error"), checks, hosts, skipped };
