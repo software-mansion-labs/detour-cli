@@ -35,7 +35,6 @@ type CaptureOptions = {
   driver: DeviceDriver;
   scheme: string;
   deviceName: string;
-  consentVersion: number;
   /** Real values for dynamic segments, e.g. { "/playlist/[playlist]": { playlist: "37i9" } }. */
   routeParams?: Record<string, Record<string, string>>;
   settleMs?: number;
@@ -304,7 +303,6 @@ export async function runCapture(options: CaptureOptions): Promise<CaptureResult
     driver,
     scheme,
     deviceName,
-    consentVersion,
     routeParams = {},
     settleMs = DEFAULT_SETTLE_MS,
     maxSettleMs = DEFAULT_MAX_SETTLE_MS,
@@ -554,7 +552,6 @@ export async function runCapture(options: CaptureOptions): Promise<CaptureResult
     version: SCREEN_MAP_VERSION,
     experimentKey: plan.experimentKey,
     generatedAt: now(),
-    consentVersion,
     capture: { platform: driver.platform, device: deviceName, driver: driver.name, scheme },
     screens,
     edges: plan.edges.map((edge) => ({

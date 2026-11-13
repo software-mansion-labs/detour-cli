@@ -1,60 +1,26 @@
 import type { ScreenMap } from "../types/screen-map";
 import { experimentsApiUrl, dashboardHeaders, type DashboardAuth } from "../dashboardApi";
-import {
-  DashboardHttpError,
-  dashboardFetch,
-  experimentPageUrl,
-  experimentsPageUrl,
-  readJson,
-} from "../cli/domain/dashboard";
-
-type ScreenshotConsent = {
-  version: number;
-  grantedAt: string;
-  method: "dashboard" | "tty";
-};
-
-export type ConsentStatus = {
-  granted: boolean;
-  requiredVersion: number;
-  consent: ScreenshotConsent | null;
-};
-
-export const CONSENT_QUESTIONS = [
-  "Is this a mobile app development environment, with no sensitive or production data on the simulator or device?",
-  "Do you agree to upload screenshots of this app to Detour, where every Member of this Organization can see them?",
-] as const;
+import { DashboardHttpError, dashboardFetch, readJson, withTermsLink } from "../cli/domain/dashboard";
 
 /**
- * Where a Member grants Screenshot Consent: the Screens section of an
- * experiment's page, or the App's experiments list when no key is at hand.
+ * Response of `GET /api/experiments/terms`. Copy of detour-website `ExperimentsTermsStatus`
+ * (`experimentsTermsServerService.ts`); change both together.
  */
-export function consentPageUrl(auth?: DashboardAuth, experimentKey?: string): Promise<string> {
-  return experimentKey
-    ? experimentPageUrl(experimentKey, auth)
-    : experimentsPageUrl(auth);
-}
+export type ExperimentsTermsStatus = {
+  /** True only for `requiredVersion`; an older acceptance does not count. */
+  accepted: boolean;
+  requiredVersion: string;
+  /** Can be older than `requiredVersion`. */
+  acceptedVersion: string | null;
+  documents: { termsUrl: string; dpaUrl: string; trainingUrl: string };
+  /** Null before the first acceptance. */
+  trainingEnabled: boolean | null;
+};
 
-export async function fetchConsent(auth?: DashboardAuth): Promise<ConsentStatus> {
-  return readJson<ConsentStatus>(
-    await dashboardFetch(`${experimentsApiUrl()}/consent/screenshots`, { headers: dashboardHeaders(auth) })
-  );
-}
-
-/** Only ever called from a TTY-gated command; the MCP server cannot reach it. */
-export async function grantConsent(
-  auth?: DashboardAuth
-): Promise<{ consent: ScreenshotConsent }> {
-  return readJson<{ consent: ScreenshotConsent }>(
-    await dashboardFetch(`${experimentsApiUrl()}/consent/screenshots`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-      body: JSON.stringify({
-        devEnvNoSensitiveData: true,
-        uploadScreenshots: true,
-        method: "tty",
-      }),
-    })
+/** Read-only: an owner or admin accepts the terms in the dashboard's Experiments tab, never the CLI. */
+export async function fetchTermsStatus(auth?: DashboardAuth): Promise<ExperimentsTermsStatus> {
+  return readJson<ExperimentsTermsStatus>(
+    await dashboardFetch(`${experimentsApiUrl()}/terms`, { headers: dashboardHeaders(auth) })
   );
 }
 
@@ -97,11 +63,16 @@ async function postMap(map: ScreenMap, auth?: DashboardAuth): Promise<void> {
   );
 }
 
-/**
- * Uploads only what the dashboard is missing, then commits the map. A commit refused with
- * `asset_missing` re-uploads those assets and commits once more.
- */
-export async function publishScreenMap(
+export function publishScreenMap(
+  map: ScreenMap,
+  assets: Map<string, Buffer>,
+  auth?: DashboardAuth
+): Promise<{ uploaded: number; skipped: number }> {
+  return withTermsLink(() => uploadAndCommit(map, assets, auth), auth);
+}
+
+/** Uploads only the assets the dashboard lacks. On `asset_missing` it uploads those and commits again. */
+async function uploadAndCommit(
   map: ScreenMap,
   assets: Map<string, Buffer>,
   auth?: DashboardAuth

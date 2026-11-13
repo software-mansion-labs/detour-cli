@@ -27,6 +27,7 @@ import {
   readStagedReport,
 } from "../domain/staged-screens";
 import { publishScreenMap } from "../../mcp/publish";
+import { DEV_DATA_CONFIRMED } from "./prompts/shared";
 import type { ScreenMap } from "../../types/screen-map";
 
 /** What a server is bound to: the config from `detour-experiments mcp --config`, or none. */
@@ -329,7 +330,7 @@ export async function handlePlanScreenCapture(config: ProjectConfig, input: Scre
     targetKind: assessment.targetKind,
     appDir: assessment.appDir,
     knownKeys: assessment.knownKeys,
-    consent: assessment.consent,
+    terms: assessment.terms,
     scheme: assessment.scheme,
     routes: assessment.routes,
     screens: assessment.screens,
@@ -354,7 +355,7 @@ function captureInstruction(assessment: CaptureAssessment): string {
   }
   return dynamic.length > 0
     ? `Screenshot capture runs locally against a booted simulator or emulator. Do not run it yourself: ${handOver}`
-    : `Screenshot capture runs locally against a booted simulator or emulator. Run \`${assessment.command} --yes\` yourself when your shell is on the machine with that device, or give \`${assessment.command}\` to the developer for their terminal.`;
+    : `Screenshot capture runs locally against a booted simulator or emulator. Run \`${assessment.command} --yes\` yourself when your shell is on the machine with that device and ${DEV_DATA_CONFIRMED}, or give \`${assessment.command}\` to the developer for their terminal.`;
 }
 
 /**

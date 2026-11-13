@@ -18,6 +18,10 @@ export function cliInvocation(cli: string): string {
   return `Run a command that has no MCP tool from the app's directory (where detour-experiments.config.json is) as \`${cli} <command>\`: that is how this project runs the CLI. From elsewhere, pass \`--config <path to detour-experiments.config.json>\`.`;
 }
 
+/** `capture --yes` skips the CLI's development-data question, so an agent needs the answer first. */
+export const DEV_DATA_CONFIRMED =
+  "the developer has told you that the app on that device holds development data only, with no real user data (ask them: `--yes` skips the CLI's own question)";
+
 export function text(body: string) {
   return {
     messages: [

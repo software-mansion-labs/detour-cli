@@ -198,8 +198,7 @@ function errorHint(code: string): string | undefined {
     payment_required: "This App's plan doesn't include experiments.",
     forbidden:
       "Changing experiments or screenshots needs an owner or admin; the CLI Key acts as the Member who created it.",
-    consent_required:
-      `Screenshot consent isn't granted for this App. An owner or admin grants it once per App: \`${cli} capture-consent\` in an interactive terminal, or the Screens section of the experiment's page.`,
+    terms_required: `${termsNotAccepted()}. ${termsAcceptStep()}`,
     quota_exceeded: "A Screen Map holds at most 60 screenshots, and an App at most 250 MB.",
     payload_too_large: "A screenshot must be at most 2 MB.",
     rate_limited: "Too many requests; wait a minute and try again.",
@@ -217,6 +216,41 @@ export function errorFields(error: unknown): {
     ...(error.code ? { code: error.code } : {}),
     ...(Object.keys(error.details).length > 0 ? { details: error.details } : {}),
   };
+}
+
+/** `acceptedVersion` is set when the Organization accepted only an earlier version of the terms. */
+export function termsNotAccepted(acceptedVersion?: string | null): string {
+  const earlier = acceptedVersion ? " (it accepted an earlier version)" : "";
+  return `This Organization hasn't accepted the current Experiments terms${earlier}`;
+}
+
+/** Ends with the URL when one is given, so a terminal can still open it. */
+export function termsAcceptStep(acceptUrl?: string): string {
+  const open = acceptUrl ? ` Open ${acceptUrl}` : "";
+  return `An owner or admin accepts them in the dashboard's Experiments tab; the CLI and coding agents cannot.${open}`;
+}
+
+/** The CLI's own refusal, shaped like the dashboard's so `--json` and MCP callers branch on one `code`. */
+export function termsRequiredError(
+  message: string,
+  details: { acceptUrl: string; requiredVersion: string }
+): DashboardHttpError {
+  return new DashboardHttpError(403, "terms_required", message, details);
+}
+
+/** Rethrows a `terms_required` error with the acceptance page URL in its message and `details.acceptUrl`. */
+export async function withTermsLink<T>(call: () => Promise<T>, auth?: DashboardAuth): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (!(error instanceof DashboardHttpError) || error.code !== "terms_required") throw error;
+    const acceptUrl = await experimentsPageUrl(auth).catch(() => null);
+    if (!acceptUrl) throw error;
+    throw new DashboardHttpError(error.status, error.code, `${error.message}\n${acceptUrl}`, {
+      ...error.details,
+      acceptUrl,
+    });
+  }
 }
 
 /** Appended to the dashboard's conflict when the statistical plan is locked. */
@@ -494,17 +528,21 @@ export async function createExperiment(
   };
   let removedExposures = 0;
   for (;;) {
-    const data = await readJson<{
-      experiment?: ExperimentRecord;
-      existed?: boolean;
-      removedExposures?: number;
-      done?: boolean;
-    }>(
-      await dashboardFetch(`${experimentsApiUrl()}/experiments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-        body: JSON.stringify(payload),
-      })
+    const data = await withTermsLink(
+      async () =>
+        readJson<{
+          experiment?: ExperimentRecord;
+          existed?: boolean;
+          removedExposures?: number;
+          done?: boolean;
+        }>(
+          await dashboardFetch(`${experimentsApiUrl()}/experiments`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
+            body: JSON.stringify(payload),
+          })
+        ),
+      auth
     );
     if (data.experiment) {
       return {
@@ -526,12 +564,16 @@ export async function patchExperiment(
   auth?: DashboardAuth
 ): Promise<DashboardExperiment> {
   const { key, ...patch } = body;
-  const data = await readJson<{ experiment: ExperimentRecord }>(
-    await dashboardFetch(`${experimentsApiUrl()}/experiments/${encodeURIComponent(key)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-      body: JSON.stringify(toWriteBody(patch)),
-    })
+  const data = await withTermsLink(
+    async () =>
+      readJson<{ experiment: ExperimentRecord }>(
+        await dashboardFetch(`${experimentsApiUrl()}/experiments/${encodeURIComponent(key)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
+          body: JSON.stringify(toWriteBody(patch)),
+        })
+      ),
+    auth
   );
   return toDashboardExperiment(data.experiment);
 }

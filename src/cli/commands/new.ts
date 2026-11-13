@@ -8,6 +8,10 @@ import {
   getExperiment,
   getExperimentStats,
   experimentPageUrl,
+  experimentsPageUrl,
+  termsAcceptStep,
+  termsNotAccepted,
+  termsRequiredError,
   DashboardHttpError,
   type DashboardExperiment,
   type DashboardMetricDef,
@@ -37,6 +41,7 @@ import { resolveCliCommand } from "../domain/resolve-cli";
 import { assertMetricsAccepted, metricsFromFlags } from "../domain/metric-defs";
 import { buildNewExperimentGuidance } from "../domain/next-steps";
 import { createJsonEmitter } from "../util/json-output";
+import { fetchTermsStatus } from "../../mcp/publish";
 import {
   experimentIdentityProblem,
   humanizeExperimentKey,
@@ -97,6 +102,39 @@ type KeyResolution =
   | { action: "cancel" };
 
 type Auth = { cliApiKey?: string | undefined; appId: string };
+
+/**
+ * Call before the first prompt or file write. When the terms cannot be read, it passes and the
+ * create request refuses instead.
+ */
+async function requireTermsAccepted(auth: Auth, noun: string): Promise<void> {
+  if (!auth.cliApiKey) return;
+  const status = await fetchTermsStatus(auth).catch(() => null);
+  if (!status || status.accepted) return;
+  const acceptUrl = await experimentsPageUrl(auth);
+  throw termsRequiredError(
+    [
+      `${termsNotAccepted(status.acceptedVersion)}, so no ${noun} can be created yet. No files were written.`,
+      "",
+      termsAcceptStep(acceptUrl),
+    ].join("\n"),
+    { acceptUrl, requiredVersion: status.requiredVersion }
+  );
+}
+
+/** The create was refused after the files were written: `requireTermsAccepted` could not read the terms. */
+function termsRefusedAfterWrite(refusal: DashboardHttpError): DashboardHttpError {
+  return new DashboardHttpError(
+    refusal.status,
+    refusal.code,
+    [
+      refusal.message,
+      "",
+      "The files were still written, and `new` refuses a key that is already declared: once the terms are accepted, create the record on the dashboard or with the create_experiment MCP tool.",
+    ].join("\n"),
+    refusal.details
+  );
+}
 
 function baseOf(componentFile: string): string {
   return componentFile.slice(0, -path.extname(componentFile).length);
@@ -475,6 +513,7 @@ export async function runNewCommand(
   if (!json.enabled) {
     ui.intro(`detour-experiments new ${noun}`);
   }
+  await requireTermsAccepted(auth, noun);
 
   let identity = resolveKeyAndName({ name: flags.name, key: flags.key });
   let description = flags.description?.trim() || undefined;
@@ -623,6 +662,7 @@ export async function runNewCommand(
     registeredName = created.experiment.name;
     registeredRollout = created.experiment.rolloutPercent;
   } catch (err) {
+    if (err instanceof DashboardHttpError && err.code === "terms_required") throw termsRefusedAfterWrite(err);
     dashboardWarning = err instanceof Error ? err.message : String(err);
     if (!json.enabled) ui.note(dashboardWarning, "Dashboard record not created");
   }
