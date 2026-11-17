@@ -4,7 +4,7 @@ import {
   dashboardBaseUrl,
   type DashboardAuth,
 } from "../../dashboardApi";
-import { PROTECTION_BYPASS_ENVS } from "../../config";
+import { PROTECTION_BYPASS_ENV } from "../../config";
 
 export const METRIC_DIRECTIONS = ["increase", "decrease"] as const;
 
@@ -304,10 +304,6 @@ export function describeFetchError(error: unknown): string {
   return hint ? `${message}: ${detail}. ${hint}` : `${message}: ${detail}`;
 }
 
-function protectionBypassSecret(): string | undefined {
-  return PROTECTION_BYPASS_ENVS.map((name) => process.env[name]).find(Boolean);
-}
-
 /** A protected staging or preview deployment redirects to the Vercel login, which `fetch` follows to vercel.com. */
 function isVercelLoginWall(response: Response): boolean {
   if (!response.url) return false;
@@ -320,7 +316,7 @@ function isVercelLoginWall(response: Response): boolean {
  * and the Vercel login page rethrown under a message that names their cause.
  */
 export async function dashboardFetch(url: string, init?: RequestInit): Promise<Response> {
-  const secret = protectionBypassSecret();
+  const secret = process.env[PROTECTION_BYPASS_ENV];
   const headers = new Headers(init?.headers);
   if (secret) headers.set("x-vercel-protection-bypass", secret);
   let response: Response;
@@ -334,7 +330,7 @@ export async function dashboardFetch(url: string, init?: RequestInit): Promise<R
       `The dashboard at ${dashboardBaseUrl()} is behind Vercel Deployment Protection. ` +
         (secret
           ? "The bypass secret was rejected: ask the Detour team for a current one."
-          : `Set ${PROTECTION_BYPASS_ENVS[0]} to the bypass secret from the Detour team.`)
+          : `Set ${PROTECTION_BYPASS_ENV} to the bypass secret from the Detour team.`)
     );
   }
   return response;
