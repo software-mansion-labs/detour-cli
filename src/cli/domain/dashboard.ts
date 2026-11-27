@@ -4,6 +4,7 @@ import {
   dashboardBaseUrl,
   type DashboardAuth,
 } from "../../dashboardApi";
+import { PROTECTION_BYPASS_ENV } from "../../config";
 
 export const METRIC_DIRECTIONS = ["increase", "decrease"] as const;
 
@@ -337,13 +338,36 @@ export function describeFetchError(error: unknown): string {
   return hint ? `${message}: ${detail}. ${hint}` : `${message}: ${detail}`;
 }
 
-/** `fetch`, with network failures rethrown under a message that names their cause. */
+/** A protected staging or preview deployment redirects to the Vercel login, which `fetch` follows to vercel.com. */
+function isVercelLoginWall(response: Response): boolean {
+  if (!response.url) return false;
+  const host = new URL(response.url).hostname;
+  return host === "vercel.com" || host.endsWith(".vercel.com");
+}
+
+/**
+ * `fetch` with the Vercel protection bypass header when one is set, and with network failures
+ * and the Vercel login page rethrown under a message that names their cause.
+ */
 export async function dashboardFetch(url: string, init?: RequestInit): Promise<Response> {
+  const secret = process.env[PROTECTION_BYPASS_ENV];
+  const headers = new Headers(init?.headers);
+  if (secret) headers.set("x-vercel-protection-bypass", secret);
+  let response: Response;
   try {
-    return await fetch(url, init);
+    response = await fetch(url, { ...init, headers });
   } catch (error) {
     throw Object.assign(new Error(describeFetchError(error)), { cause: error });
   }
+  if (isVercelLoginWall(response)) {
+    throw new Error(
+      `The dashboard at ${dashboardBaseUrl()} is behind Vercel Deployment Protection. ` +
+        (secret
+          ? "The bypass secret was rejected: ask the Detour team for a current one."
+          : `Set ${PROTECTION_BYPASS_ENV} to the bypass secret from the Detour team.`)
+    );
+  }
+  return response;
 }
 
 /** An Experiment as `/api/experiments/experiments` returns it. */
