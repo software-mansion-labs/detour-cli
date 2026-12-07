@@ -67,6 +67,14 @@ describe("the npm package", { timeout: 180_000 }, () => {
     assert.equal(result.stdout.trim(), version);
   });
 
+  it("answers whoami --json with one JSON object and a failing exit code when not logged in", () => {
+    const home = fs.mkdtempSync(path.join(tmp, "home-"));
+    const result = runCli(["whoami", "--json"], { HOME: home, USERPROFILE: home });
+    assert.equal(result.status, 1, result.stderr);
+    const payload = JSON.parse(result.stdout) as { ok: boolean; command: string; loggedIn: boolean };
+    assert.deepEqual([payload.ok, payload.command, payload.loggedIn], [false, "whoami", false]);
+  });
+
   it("loads the ESM-only `open` the way login does", () => {
     const script = `require("./dist/cli/util/esm.js").importEsm("open").then((m) => process.stdout.write(typeof m.default))`;
     const result = spawnSync(process.execPath, ["-e", script], { cwd: pkgDir, encoding: "utf8" });

@@ -12,7 +12,7 @@ import { appLabel, hasStoredCredentials, readCredentialsFile, saveAppNames, stor
 import { getWhoAmI, whoAmINames } from "../domain/dashboard";
 import { chooseAdapters } from "../domain/init-adapters";
 import { writeMcpConfigs } from "../domain/init-mcp-write";
-import { addSdkCommand, declaresSdk, detectPackageManager } from "../domain/package-manager";
+import { addSdkCommand, declaresReactNative, declaresSdk, detectPackageManager } from "../domain/package-manager";
 import { resolveCliCommand } from "../domain/resolve-cli";
 import { createJsonEmitter } from "../util/json-output";
 import { runLoginCommand } from "./login";
@@ -55,6 +55,23 @@ async function installSdk(ui: CliUI, dir: string, flags: InitFlags, interactive:
   if (result.status === 0) return { status: "installed", command };
   const message = result.error?.message ?? (result.stderr?.trim() || `exited with code ${result.status}`);
   return { status: "failed", command, message };
+}
+
+/** Any of these makes `init` exit 1. */
+type Incomplete = "install_failed" | "not_logged_in" | "key_rejected" | "app_mismatch" | "no_tsconfig";
+
+/** Runs before any write, so a wrong directory is left untouched. */
+function assertAppPackage(dir: string, library: boolean): void {
+  const manifest = path.join(dir, "package.json");
+  if (!fs.existsSync(manifest)) {
+    throw new Error(`No package.json in ${dir}. Run init in the root of the Expo or React Native app.`);
+  }
+  if (!library && !declaresReactNative(dir)) {
+    throw new Error(
+      `${manifest} declares neither expo nor react-native. Run init in the root of the Expo or React Native app, ` +
+        "or pass --library for a shared package that only declares experiments."
+    );
+  }
 }
 
 /** The canonical shape that `detour new` edits. */
@@ -144,6 +161,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   const rel = (file: string) => path.relative(dir, file).split(path.sep).join("/") || ".";
 
   if (!json.enabled) ui.intro(`detour init — ${PACKAGE_NAME} v${CLI_VERSION}`);
+  assertAppPackage(dir, Boolean(flags.library));
 
   const needsApp = !fs.existsSync(configPath) && !flags.library;
   const envApp = needsApp && !flags.appId ? readAppEnv(dir).appId : undefined;
@@ -179,12 +197,13 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
       );
     }
     const registry = fs.existsSync(path.join(dir, "src")) ? "./src/experiments.ts" : "./experiments.ts";
-    const config = { ...(appId ? { appId } : {}), registry, tsconfig: "./tsconfig.json" };
+    const hasTsconfig = fs.existsSync(path.join(dir, "tsconfig.json"));
+    const config = { ...(appId ? { appId } : {}), registry, ...(hasTsconfig ? { tsconfig: "./tsconfig.json" } : {}) };
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
     created.push(configPath);
   }
 
-  const registryPath = readConfigFile(configPath).registryPath;
+  const { registryPath, tsconfigPath } = readConfigFile(configPath);
   if (!fs.existsSync(registryPath)) {
     fs.mkdirSync(path.dirname(registryPath), { recursive: true });
     fs.writeFileSync(registryPath, EMPTY_REGISTRY, "utf8");
@@ -194,6 +213,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   const library = !appId && Boolean(flags.library);
   let loggedIn = appId ? hasStoredCredentials(appId) : library;
   let rejected = false;
+  let mismatch = false;
   let uncheckedBecause: string | undefined;
   if (appId && loggedIn && !viaLogin) {
     const check = await getWhoAmI({ appId, cliApiKey: readCredentialsFile()[appId]?.cliApiKey });
@@ -207,12 +227,21 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
     if (rejected) ui.log(`${rejection} Log in again to store a new one.`);
     const login = await runLoginCommand(ui, dir, { leaveConfig: true });
     loggedIn = login.appId === appId;
+    mismatch = !loggedIn;
     if (!loggedIn) {
       ui.note(`Logged in to App "${storedAppLabel(login.appId)}", but ${CONFIG_FILENAME} names "${label}".`, "App mismatch");
     }
   }
 
   const cli = resolveCliCommand(dir);
+  const tsconfigMissing = !fs.existsSync(tsconfigPath);
+  const incomplete: Incomplete[] = [
+    ...(install?.status === "failed" ? (["install_failed"] as const) : []),
+    ...(mismatch ? (["app_mismatch"] as const) : []),
+    ...(appId && !loggedIn && !mismatch ? [rejected ? ("key_rejected" as const) : ("not_logged_in" as const)] : []),
+    ...(!appId && !library ? (["not_logged_in"] as const) : []),
+    ...(tsconfigMissing ? (["no_tsconfig"] as const) : []),
+  ];
   const nextSteps = [
     ...(install && install.status !== "present" && install.status !== "installed" ? [`Run \`${install.command}\`.`] : []),
     ...(appId && !loggedIn
@@ -226,6 +255,11 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
     ...(!appId && !library
       ? [`Run \`${cli} login\`: it stores the App's CLI Key and adds the App to ${CONFIG_FILENAME}.`]
       : []),
+    ...(tsconfigMissing
+      ? [
+          `Add ${rel(tsconfigPath)}: the registry is resolved through it. In an Expo app run \`npx expo customize tsconfig.json\`.`,
+        ]
+      : []),
     ...(!library
       ? [
           `Wrap the app root in \`<DetourExperimentsProvider registry={registry} detourConfig={detourConfig}>\` (${SETUP_DOCS_URL}), then run \`${cli} doctor\` to verify. Until the provider is there, doctor prints the full snippet.`,
@@ -236,16 +270,29 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   ];
 
   if (!json.enabled) {
+    const shown = (file: string) => pc.cyan(path.relative(dir, file).startsWith("..") ? file : rel(file));
+    const mcpWith = (status: string) => mcpMerges.filter((merge) => merge.status === status).map((merge) => merge.path);
+    const createdAll = [...created, ...mcpWith("created")];
+    const updated = mcpWith("updated");
+    const summary =
+      [
+        createdAll.length > 0 ? `Created ${createdAll.map(shown).join(", ")}` : "",
+        updated.length > 0 ? `${createdAll.length > 0 ? "updated" : "Updated"} ${updated.map(shown).join(", ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("; ") || "Nothing to change (already initialized)";
     ui.outro(
       [
-        `${pc.green("✓")} Created ${created.map((file) => pc.cyan(rel(file))).join(", ") || "nothing (already initialized)"}`,
+        `${incomplete.length > 0 ? pc.yellow("!") : pc.green("✓")} ${summary}`,
         ...nextSteps.map((step) => `  • ${step}`),
       ].join("\n")
     );
   }
 
+  if (incomplete.length > 0) process.exitCode = 1;
   json.emit({
-    ok: true,
+    ok: incomplete.length === 0,
+    ...(incomplete.length > 0 ? { incomplete } : {}),
     command: "init",
     configPath,
     registryPath,
