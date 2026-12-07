@@ -1,10 +1,9 @@
 import {
   experimentsApiUrl,
   dashboardHeaders,
-  dashboardBaseUrl,
   type DashboardAuth,
 } from "../../dashboardApi";
-import { PROTECTION_BYPASS_ENV } from "../../config";
+import { BASE_URL } from "../../config";
 
 export const METRIC_DIRECTIONS = ["increase", "decrease"] as const;
 
@@ -333,41 +332,18 @@ export function describeFetchError(error: unknown): string {
       "Node does not trust the dashboard's certificate. For a local mkcert dashboard run with " +
       '`NODE_OPTIONS=--use-system-ca` or `NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"`.';
   } else if (code === "ECONNREFUSED") {
-    hint = `Is the dashboard running at \`${dashboardBaseUrl()}\`?`;
+    hint = `Is the dashboard running at \`${BASE_URL}\`?`;
   }
   return hint ? `${message}: ${detail}. ${hint}` : `${message}: ${detail}`;
 }
 
-/** A protected staging or preview deployment redirects to the Vercel login, which `fetch` follows to vercel.com. */
-function isVercelLoginWall(response: Response): boolean {
-  if (!response.url) return false;
-  const host = new URL(response.url).hostname;
-  return host === "vercel.com" || host.endsWith(".vercel.com");
-}
-
-/**
- * `fetch` with the Vercel protection bypass header when one is set, and with network failures
- * and the Vercel login page rethrown under a message that names their cause.
- */
+/** `fetch`, with network failures rethrown under a message that names their cause. */
 export async function dashboardFetch(url: string, init?: RequestInit): Promise<Response> {
-  const secret = process.env[PROTECTION_BYPASS_ENV];
-  const headers = new Headers(init?.headers);
-  if (secret) headers.set("x-vercel-protection-bypass", secret);
-  let response: Response;
   try {
-    response = await fetch(url, { ...init, headers });
+    return await fetch(url, init);
   } catch (error) {
     throw Object.assign(new Error(describeFetchError(error)), { cause: error });
   }
-  if (isVercelLoginWall(response)) {
-    throw new Error(
-      `The dashboard at ${dashboardBaseUrl()} is behind Vercel Deployment Protection. ` +
-        (secret
-          ? "The bypass secret was rejected: ask the Detour team for a current one."
-          : `Set ${PROTECTION_BYPASS_ENV} to the bypass secret from the Detour team.`)
-    );
-  }
-  return response;
 }
 
 /** An Experiment as `/api/experiments/experiments` returns it. */
@@ -716,7 +692,7 @@ export async function postAppEvents(
       duplicates: number;
       rejected: IngestRejection[];
     }>(
-      await dashboardFetch(`${dashboardBaseUrl()}/api/analytics/event`, {
+      await dashboardFetch(`${BASE_URL}/api/analytics/event`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -901,8 +877,16 @@ export async function getExperimentScreens(
   }
 }
 
-type WhoAmIResult = {
+/**
+ * `no_key`: there was no key or no App, so the dashboard was not asked.
+ * `unverified`: the dashboard did not answer, for example offline.
+ */
+export type WhoAmIStatus = "verified" | "no_key" | "rejected" | "unverified";
+
+export type WhoAmIResult = {
+  /** Stays true offline, with `error` set: only a missing or rejected key makes it false. */
   loggedIn: boolean;
+  status: WhoAmIStatus;
   user?: string | undefined;
   appId?: string | undefined;
   appName?: string | undefined;
@@ -927,7 +911,7 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
   const headers = dashboardHeaders(auth);
   const appId = headers["X-App-ID"];
   if (!headers["Authorization"] || !appId) {
-    return { loggedIn: false };
+    return { loggedIn: false, status: "no_key" };
   }
 
   let res: Response;
@@ -936,32 +920,35 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
   } catch (error) {
     return {
       loggedIn: true,
+      status: "unverified",
       user: appId,
       appId,
-      dashboardUrl: `${dashboardBaseUrl()}/`,
+      dashboardUrl: `${BASE_URL}/`,
       error: `Dashboard unreachable: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   if (res.status === 401) {
-    return { loggedIn: false };
+    return { loggedIn: false, status: "rejected" };
   }
   try {
     const data = await readJson<WhoAmIResponse>(res);
     return {
       loggedIn: true,
+      status: "verified",
       user: `${data.organization.name} / ${data.app.name}`,
       appId: data.app.id,
       appName: data.app.name,
       organization: data.organization.name,
       ...(data.actor.role ? { role: data.actor.role } : {}),
-      dashboardUrl: data.dashboardUrl ?? `${dashboardBaseUrl()}/`,
+      dashboardUrl: data.dashboardUrl ?? `${BASE_URL}/`,
     };
   } catch (error) {
     return {
       loggedIn: true,
+      status: "unverified",
       user: appId,
       appId,
-      dashboardUrl: `${dashboardBaseUrl()}/`,
+      dashboardUrl: `${BASE_URL}/`,
       error: error instanceof Error ? error.message : String(error),
     };
   }
@@ -970,7 +957,7 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
 /** The App's names as the dashboard gives them for its CLI Key; null when it cannot say, as offline. */
 export async function whoAmINames(appId: string, cliApiKey: string): Promise<AppNames | null> {
   const info = await getWhoAmI({ appId, cliApiKey });
-  if (!info.loggedIn || info.error || info.appId !== appId || !info.appName) return null;
+  if (info.status !== "verified" || info.appId !== appId || !info.appName) return null;
   return { appName: info.appName, ...(info.organization ? { organizationName: info.organization } : {}) };
 }
 
@@ -982,7 +969,7 @@ function dashboardRoot(auth?: DashboardAuth): Promise<string> {
   let root = dashboardRoots.get(appId);
   if (!root) {
     root = getWhoAmI(auth).then(
-      (info) => info.dashboardUrl ?? `${dashboardBaseUrl()}/`
+      (info) => info.dashboardUrl ?? `${BASE_URL}/`
     );
     dashboardRoots.set(appId, root);
   }

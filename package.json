@@ -4,7 +4,7 @@
   "description": "CLI and MCP server for setting up Detour Experiments (A/B tests and Feature Flags) in Expo and React Native apps",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public"
@@ -18,11 +18,11 @@
     "README.md"
   ],
   "scripts": {
-    "build": "rimraf dist && bun build ./src/cli/index.ts --define 'import.meta.env=process.env' --compile --bytecode --minify --outfile ./detour-cli",
+    "build": "rimraf dist && tsc",
+    "build:binary": "bun build ./src/cli/index.ts --define 'import.meta.env=process.env' --compile --bytecode --minify --outfile ./detour-cli",
     "test": "node --import tsx --import ./__tests__/fixtures/isolate-home.ts --test __tests__/**/*.test.ts",
-    "prepublishOnly": "npm run build",
-    "lint": "tsc --noEmit && eslint .",
-    "compile": "bun "
+    "prepack": "npm run build",
+    "lint": "tsc --noEmit && eslint ."
   },
   "dependencies": {
     "@clack/prompts": "^1.7.0",

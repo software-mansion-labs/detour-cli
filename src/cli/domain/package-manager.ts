@@ -33,14 +33,22 @@ export function detectPackageManager(dir: string): PackageManager {
   return "npm";
 }
 
-/** Whether `dir`'s package.json already declares the Detour Experiments package. */
-export function declaresSdk(dir: string): boolean {
+function declaresAny(dir: string, names: readonly string[]): boolean {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
-    return ["dependencies", "devDependencies", "peerDependencies"].some((field) => Boolean(pkg[field]?.[PACKAGE_NAME]));
+    return ["dependencies", "devDependencies", "peerDependencies"].some((field) => names.some((name) => Boolean(pkg[field]?.[name])));
   } catch {
     return false;
   }
+}
+
+/** Whether `dir`'s package.json already declares the Detour Experiments package. */
+export function declaresSdk(dir: string): boolean {
+  return declaresAny(dir, [PACKAGE_NAME]);
+}
+
+export function declaresReactNative(dir: string): boolean {
+  return declaresAny(dir, ["expo", "react-native"]);
 }
 
 /** The argv that adds the Detour Experiments package to the package in the current directory. */

@@ -1,0 +1,75 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import type { CliUI } from "../../src/cli/ui/contract";
+
+/** The only App and CLI Key the fake dashboard accepts. */
+export const FAKE_APP_ID = "11111111-2222-3333-4444-555555555555";
+export const GOOD_KEY = "good-cli-key-0123456789";
+
+export type FakeDashboard = { url: string; close(): Promise<void> };
+
+export async function startFakeDashboard(): Promise<FakeDashboard> {
+  const server = http.createServer((req, res) => {
+    if (req.url !== "/api/experiments/whoami") {
+      res.writeHead(404).end();
+      return;
+    }
+    if (req.headers["authorization"] !== `Bearer ${GOOD_KEY}` || req.headers["x-app-id"] !== FAKE_APP_ID) {
+      res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid CLI Key" }));
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        app: { id: FAKE_APP_ID, name: "Test App" },
+        organization: { id: "org", name: "Test Org", subdomain: "test-org" },
+        actor: { kind: "cli_key", role: "owner" },
+      })
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+export async function closedPortUrl(): Promise<string> {
+  const server = http.createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return `http://127.0.0.1:${port}`;
+}
+
+/** Keeps every line, so a test can read the login URL from it. */
+export function recordingUI(): CliUI & { lines: string[] } {
+  const lines: string[] = [];
+  const keep = (message: string) => {
+    lines.push(message);
+  };
+  return {
+    lines,
+    intro: keep,
+    outro: keep,
+    note: keep,
+    snippet: keep,
+    log: keep,
+    error: keep,
+    async confirm() {
+      return true;
+    },
+    async select<T>(): Promise<T> {
+      throw new Error("select is not expected in this test");
+    },
+    async text() {
+      throw new Error("text is not expected in this test");
+    },
+    async spinner<T>(_label: string, work: () => Promise<T>) {
+      return work();
+    },
+    async openUrl(url: string) {
+      lines.push(url);
+    },
+  };
+}
