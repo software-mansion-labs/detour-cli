@@ -2,8 +2,7 @@
 export const EXPERIMENTS_DIR = ".detour-experiments";
 
 /** Hosted Detour Experiments dashboard; `DASHBOARD_URL_ENV` overrides it. */
-export const BASE_URL =
-  "https://detour-website-git-darwin-integration-v2-software-mansion.vercel.app";
+export const BASE_URL = "https://godetour.dev";
 
 /**
  * Env var holding the CLI Key for the CLI and MCP. It overrides the key `login` stored.
