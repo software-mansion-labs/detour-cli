@@ -3,19 +3,17 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import pc from "picocolors";
 import type { CliUI } from "../ui/contract";
-import { dashboardBaseUrl } from "../../dashboardApi";
-import { APP_ID_ENV, PUBLISHABLE_KEY_ENV } from "../../config";
+import { APP_ID_ENV, BASE_URL, PUBLISHABLE_KEY_ENV } from "../../config";
 import { readAppEnv, type AppEnv } from "../domain/app-env";
 import { addAppId, findConfigPath, loadConfig, type ProjectConfig } from "../domain/config";
 import {
   appLabel,
-  readCredentialsFile,
   saveCredentials,
   storedAppLabel,
   unreadableCredentialApps,
   type AppNames,
 } from "../domain/credentials";
-import { whoAmINames } from "../domain/dashboard";
+import { getWhoAmI } from "../domain/dashboard";
 import { resolveCliCommand } from "../domain/resolve-cli";
 import { createJsonEmitter } from "../util/json-output";
 
@@ -116,6 +114,13 @@ function renderCallbackPage(
 </html>`;
 }
 
+/** The callback URL holds the keys, so the page must not be cached or sent as a referrer. */
+const CALLBACK_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+};
+
 /** What a person does on /cli-login; "Authorize CLI" is the label of that page's submit button. */
 const LOGIN_PAGE_STEPS = 'sign in, choose the App and click "Authorize CLI"';
 
@@ -170,14 +175,12 @@ type FollowUpInput = {
   /** The Apps whose stored entry this login removed. */
   dropped: string[];
   addedToConfig: boolean;
-  /** For human output only: `--json` lands in transcripts and logs. */
-  publishableKey?: string;
 };
 
 /** The `.env` lines the app still lacks for this App, or all of them when it names another App. */
-function envLines({ appId, label, env, publishableKey }: FollowUpInput): string[] {
+function envLines({ appId, label, env }: FollowUpInput): string[] {
   const appIdLine = `  ${APP_ID_ENV}=${appId}`;
-  const keyLine = `  ${PUBLISHABLE_KEY_ENV}=${publishableKey ?? "<the App's Publishable Key, from the dashboard>"}`;
+  const keyLine = `  ${PUBLISHABLE_KEY_ENV}=<the App's Publishable Key, from the dashboard>`;
   if (env.appId && env.appId.value !== appId) {
     return [
       `${env.appId.file} sets ${APP_ID_ENV} to "${storedAppLabel(env.appId.value)}", not App "${label}": the app reports to that App. To use this one, set:`,
@@ -219,17 +222,28 @@ function followUps(input: FollowUpInput): string[] {
   return lines;
 }
 
-/** The App's names from `whoami`, else those stored before; none when neither knows them. */
-async function appNames(appId: string, cliApiKey: string): Promise<AppNames> {
-  const looked = await whoAmINames(appId, cliApiKey);
-  if (looked) return looked;
-  const { appName, organizationName } = readCredentialsFile()[appId] ?? {};
-  return { ...(appName ? { appName } : {}), ...(organizationName ? { organizationName } : {}) };
+/** Throws when the dashboard does not accept the key, so a bad key is never stored. */
+async function verifiedNames(appId: string, cliApiKey: string, cli: string): Promise<AppNames> {
+  const info = await getWhoAmI({ appId, cliApiKey });
+  if (info.status === "verified" && info.appId === appId) {
+    return {
+      ...(info.appName ? { appName: info.appName } : {}),
+      ...(info.organization ? { organizationName: info.organization } : {}),
+    };
+  }
+  if (info.status === "unverified") {
+    throw new Error(
+      `Could not check the CLI Key the dashboard sent (${info.error ?? "no answer"}). Nothing was stored. Run \`${cli} login\` again.`
+    );
+  }
+  throw new Error(
+    `The dashboard at ${BASE_URL} did not accept the CLI Key the login sent for App "${appId}". Nothing was stored. Run \`${cli} login\` again.`
+  );
 }
 
 /**
- * /cli-login echoes back the `state` nonce, so no other page can hand the CLI a key it did not ask for.
- * `--json` opens no browser and prints the URL instead. Keys never appear in `--json` output.
+ * The `state` nonce stops other pages from sending a key. Keys never appear in the output.
+ * `--json` prints the URL instead of opening a browser.
  */
 export async function runLoginCommand(
   ui: CliUI,
@@ -253,12 +267,14 @@ export async function runLoginCommand(
   try {
     const state = randomBytes(32).toString("base64url");
 
-    const { cliKey, appId, publishableKey } = await new Promise<{
+    const { cliKey, appId, publishableKey, names } = await new Promise<{
       cliKey: string;
       appId: string;
       publishableKey: string;
+      names: AppNames;
     }>(
       (resolve, reject) => {
+        let claimed = false;
         const timeoutTimer = setTimeout(() => {
           if (server) server.close();
           reject(
@@ -267,8 +283,14 @@ export async function runLoginCommand(
             )
           );
         }, 5 * 60 * 1000);
+        const finish = () => {
+          clearTimeout(timeoutTimer);
+          setImmediate(() => {
+            if (server) server.close();
+          });
+        };
 
-        server = http.createServer((req, res) => {
+        server = http.createServer(async (req, res) => {
           if (!req.url) {
             res.writeHead(400);
             res.end("Bad request");
@@ -278,7 +300,7 @@ export async function runLoginCommand(
           const reqUrl = new URL(req.url, `http://127.0.0.1`);
           if (reqUrl.pathname === "/callback") {
             if (!matchesState(reqUrl.searchParams.get("state"), state)) {
-              res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+              res.writeHead(400, CALLBACK_HEADERS);
               res.end(
                 renderCallbackPage(
                   "error",
@@ -294,7 +316,7 @@ export async function runLoginCommand(
             const publishableKey = reqUrl.searchParams.get("publishableKey");
 
             if (!cliKey || !appId || !publishableKey) {
-              res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+              res.writeHead(400, CALLBACK_HEADERS);
               res.end(
                 renderCallbackPage(
                   "error",
@@ -305,21 +327,37 @@ export async function runLoginCommand(
               return;
             }
 
-            const html = renderCallbackPage(
-              "success",
-              "Detour Experiments CLI login",
-              "The Detour Experiments CLI is logged in to your App. You can close this tab and return to your terminal."
-            );
+            if (claimed) {
+              res.writeHead(409, CALLBACK_HEADERS);
+              res.end(renderCallbackPage("error", "Login failed", "This CLI login was already answered. Return to your terminal."));
+              return;
+            }
+            claimed = true;
 
-            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-            res.end(html);
-
-            clearTimeout(timeoutTimer);
-            setImmediate(() => {
-              if (server) server.close();
-            });
-
-            resolve({ cliKey, appId, publishableKey });
+            try {
+              const names = await verifiedNames(appId, cliKey, cli);
+              res.writeHead(200, CALLBACK_HEADERS);
+              res.end(
+                renderCallbackPage(
+                  "success",
+                  "Detour Experiments CLI login",
+                  "The Detour Experiments CLI is logged in to your App. You can close this tab and return to your terminal."
+                )
+              );
+              finish();
+              resolve({ cliKey, appId, publishableKey, names });
+            } catch (error) {
+              res.writeHead(400, CALLBACK_HEADERS);
+              res.end(
+                renderCallbackPage(
+                  "error",
+                  "Login failed",
+                  `The dashboard did not accept the key it sent, so the CLI stored nothing. Run ${cli} login again.`
+                )
+              );
+              finish();
+              reject(error);
+            }
           } else {
             res.writeHead(404);
             res.end("Not found");
@@ -330,7 +368,7 @@ export async function runLoginCommand(
           const addr = server?.address() as AddressInfo;
           const assignedPort = addr.port;
           const callbackUrl = `http://127.0.0.1:${assignedPort}/callback`;
-          const login = new URL(`${dashboardBaseUrl()}/cli-login`);
+          const login = new URL(`${BASE_URL}/cli-login`);
           login.searchParams.set("callback", callbackUrl);
           login.searchParams.set("state", state);
           const loginUrl = login.toString();
@@ -364,7 +402,6 @@ export async function runLoginCommand(
     );
 
     const dropped = unreadableCredentialApps();
-    const names = await appNames(appId, cliKey);
     const credentialsPath = saveCredentials(appId, { cliApiKey: cliKey, detourApiKey: publishableKey, ...names });
     const label = appLabel(appId, names);
     const config = findConfig(cwd, opts.configPath);
@@ -373,7 +410,7 @@ export async function runLoginCommand(
     const followUp = { cli, config, appId, label, env, dropped, addedToConfig };
 
     if (!json.enabled) {
-      ui.note(followUps({ ...followUp, publishableKey }).join("\n"), "Next steps");
+      ui.note(followUps(followUp).join("\n"), "Next steps");
       ui.outro(
         `${pc.bold(pc.green(`Logged in to App "${label}".`))}\n` +
           `   ${pc.green("✓")} Saved the CLI Key to ${pc.cyan(credentialsPath)}.`

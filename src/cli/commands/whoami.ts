@@ -2,8 +2,8 @@ import pc from "picocolors";
 import type { CliUI } from "../ui/contract";
 import type { ProjectConfig } from "../domain/config";
 import { getCredentials, storedAppLabel } from "../domain/credentials";
-import { dashboardBaseUrl, dashboardHeaders, type DashboardAuth } from "../../dashboardApi";
-import { APP_ID_ENV, CLI_KEY_ENV } from "../../config";
+import { dashboardHeaders, type DashboardAuth } from "../../dashboardApi";
+import { APP_ID_ENV, BASE_URL, CLI_KEY_ENV } from "../../config";
 import { getWhoAmI } from "../domain/dashboard";
 import { resolveCliCommand } from "../domain/resolve-cli";
 import { createJsonEmitter } from "../util/json-output";
@@ -27,7 +27,7 @@ function notLoggedInMessage(auth: DashboardAuth, cli: string): string {
   }
   if (!app) return `Not logged in: ${CLI_KEY_ENV} is set, but ${noApp}, so the dashboard was not asked.`;
   const fromEnv = process.env[CLI_KEY_ENV] ? ` ${CLI_KEY_ENV} is set and overrides the stored key: unset or replace it too.` : "";
-  return `Not logged in: the dashboard at ${dashboardBaseUrl()} rejected the CLI Key for App "${storedAppLabel(app)}". Run \`${cli} login\` to store a new one.${fromEnv}`;
+  return `Not logged in: the dashboard at ${BASE_URL} rejected the CLI Key for App "${storedAppLabel(app)}". Run \`${cli} login\` to store a new one.${fromEnv}`;
 }
 
 /** `config` is null outside any app: only `DETOUR_CLI_KEY` can then say who is logged in. */
@@ -56,7 +56,7 @@ export async function runWhoAmICommand(
   }
 
   const user = info.user || "User";
-  const dashboardUrl = info.dashboardUrl || `${dashboardBaseUrl()}/`;
+  const dashboardUrl = info.dashboardUrl || `${BASE_URL}/`;
 
   if (!json.enabled) {
     ui.log(`App: ${pc.bold(user)}${info.role ? ` (${info.role})` : ""}`);

@@ -4,8 +4,7 @@ import path from "node:path";
 import pc from "picocolors";
 import type { CliUI } from "../ui/contract";
 import { PACKAGE_NAME, SETUP_DOCS_URL } from "../../constants";
-import { dashboardBaseUrl } from "../../dashboardApi";
-import { APP_ID_ENV } from "../../config";
+import { APP_ID_ENV, BASE_URL } from "../../config";
 import { CLI_VERSION } from "../../version";
 import { readAppEnv, type EnvValue } from "../domain/app-env";
 import { CONFIG_FILENAME, readConfigFile } from "../domain/config";
@@ -203,7 +202,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
     uncheckedBecause = check.error;
   }
   const label = appId ? storedAppLabel(appId) : undefined;
-  const rejection = `The dashboard at ${dashboardBaseUrl()} rejected the CLI Key stored for App "${label}".`;
+  const rejection = `The dashboard at ${BASE_URL} rejected the CLI Key stored for App "${label}".`;
   if (appId && !loggedIn && interactive) {
     if (rejected) ui.log(`${rejection} Log in again to store a new one.`);
     const login = await runLoginCommand(ui, dir, { leaveConfig: true });

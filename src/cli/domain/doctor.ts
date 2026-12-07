@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Node, SyntaxKind, type Project, type SourceFile, type Type } from "ts-morph";
-import { dashboardBaseUrl, type DashboardAuth } from "../../dashboardApi";
-import { APP_ID_ENV, CLI_KEY_ENV, PUBLISHABLE_KEY_ENV } from "../../config";
+import { type DashboardAuth } from "../../dashboardApi";
+import { APP_ID_ENV, BASE_URL, CLI_KEY_ENV, PUBLISHABLE_KEY_ENV } from "../../config";
 import { PACKAGE_NAME } from "../../constants";
 import { readAppEnv } from "./app-env";
 import { resolveComponentExport } from "./component-exports";
@@ -749,7 +749,7 @@ export async function runDoctor(options: {
     checks.push({
       id: "dashboard-auth",
       level: "error",
-      message: `The dashboard at ${dashboardBaseUrl()} rejected the CLI Key for App "${storedAppLabel(config.appId)}", so no declaration was compared with it.`,
+      message: `The dashboard at ${BASE_URL} rejected the CLI Key for App "${storedAppLabel(config.appId)}", so no declaration was compared with it.`,
       fix: process.env[CLI_KEY_ENV]
         ? `Replace ${CLI_KEY_ENV}: it is set, and it overrides the key that ${cli} login stores.`
         : `Run: ${cli} login`,
