@@ -10,6 +10,8 @@ The `detour` CLI and an MCP server for coding agents. For Detour Experiments, ex
 npx @swmansion/detour-cli init
 ```
 
+The CLI needs Node.js 20.19 or later (22.12 or later on Node 22).
+
 `init` installs the SDK, writes `detour-experiments.config.json` and an empty registry, stores a CLI key for your Detour app, and adds the MCP server to your editors.
 
 Then wrap the root layout in the provider:
