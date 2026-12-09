@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { CliUI } from "../../src/cli/ui/contract";
@@ -6,10 +7,51 @@ import type { CliUI } from "../../src/cli/ui/contract";
 export const FAKE_APP_ID = "11111111-2222-3333-4444-555555555555";
 export const GOOD_KEY = "good-cli-key-0123456789";
 
-export type FakeDashboard = { url: string; close(): Promise<void> };
+type LoginKeys = { cliKey: string; appId: string; publishableKey: string };
+
+export type FakeDashboard = {
+  url: string;
+  /** What /cli-login does on "Authorize CLI": a one-time code for `keys`, bound to the CLI's challenge. */
+  issueLoginCode(codeChallenge: string, keys: LoginKeys): string;
+  /** How many codes were traded for keys. */
+  exchanges(): number;
+  /** The next exchange answers with this status and raw body instead of trading the code. */
+  failNextExchange(status: number, body: string): void;
+  close(): Promise<void>;
+};
+
+async function readBody(req: http.IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 export async function startFakeDashboard(): Promise<FakeDashboard> {
-  const server = http.createServer((req, res) => {
+  const codes = new Map<string, { codeChallenge: string; keys: LoginKeys }>();
+  let exchanges = 0;
+  let nextExchangeFailure: { status: number; body: string } | null = null;
+  const server = http.createServer(async (req, res) => {
+    if (req.method === "POST" && req.url === "/api/experiments/cli-login/exchange") {
+      const { code, codeVerifier } = JSON.parse(await readBody(req)) as { code: string; codeVerifier: string };
+      if (nextExchangeFailure) {
+        const { status, body } = nextExchangeFailure;
+        nextExchangeFailure = null;
+        res.writeHead(status).end(body);
+        return;
+      }
+      const issued = codes.get(code);
+      codes.delete(code);
+      const challenge = createHash("sha256").update(String(codeVerifier)).digest("base64url");
+      if (!issued || issued.codeChallenge !== challenge) {
+        res
+          .writeHead(401, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ error: "The login code is unknown, expired or already used.", code: "unauthorized" }));
+        return;
+      }
+      exchanges++;
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(issued.keys));
+      return;
+    }
     if (req.url !== "/api/experiments/whoami") {
       res.writeHead(404).end();
       return;
@@ -30,6 +72,15 @@ export async function startFakeDashboard(): Promise<FakeDashboard> {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
+    issueLoginCode(codeChallenge, keys) {
+      const code = randomBytes(16).toString("base64url");
+      codes.set(code, { codeChallenge, keys });
+      return code;
+    },
+    exchanges: () => exchanges,
+    failNextExchange(status, body) {
+      nextExchangeFailure = { status, body };
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
