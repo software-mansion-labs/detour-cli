@@ -1,8 +1,12 @@
+<img width="1660" height="508" alt="image" src="https://github.com/user-attachments/assets/92cb9d25-7985-446c-b9c8-eb167b658b2b" />
+
 # `@swmansion/detour-cli`
 
 The `detour` CLI and an MCP server for coding agents. For Detour Experiments, experiments with two to six variants (A/B/n) and feature flags for Expo and React Native declared in TypeScript with the `@swmansion/react-native-detour-experiments` SDK.
 
-**Documentation: [detour.swmansion.com/docs/experiments](https://detour.swmansion.com/docs/experiments/)**
+## Quick links
+Documentation: https://detour.swmansion.com/docs/experiments/sdk-cli/cli/
+NPM: https://www.npmjs.com/package/@swmansion/detour-cli
 
 ## Install
 
