@@ -20,7 +20,7 @@ export const METRIC_NAME_RULE =
 
 export function validateExperimentKey(value: string): string | undefined {
   const key = value.trim();
-  if (!key) return "Experiment key is required.";
+  if (!key) return "Key is required.";
   if (!KEY_PATTERN.test(key)) {
     return "Use letters, digits, - or _ only, starting with a letter (e.g. PromoBanner).";
   }

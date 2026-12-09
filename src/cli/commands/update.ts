@@ -158,18 +158,18 @@ export async function runUpdateCommand(
 
   const experimentKey =
     flags.id ??
-    (await ui.text("Which experiment key to update?", {
+    (await ui.text("Which experiment or flag to update?", {
       placeholder: "PromoBanner",
       validate: validateExperimentKey,
     }));
 
   if (!json.enabled) {
-    ui.intro(`detour update — update experiment ${experimentKey}`);
+    ui.intro(`detour update ${experimentKey}`);
   }
 
   const existing = await getExperiment(experimentKey, config);
   if (!existing) {
-    throw new Error(`Experiment "${experimentKey}" not found on dashboard.`);
+    throw new Error(`No experiment or flag "${experimentKey}" on the dashboard.`);
   }
 
   const patch: { key: string } & Record<string, unknown> = {
@@ -318,7 +318,7 @@ export async function runUpdateCommand(
     kind: updated.kind,
   });
   if (!json.enabled) {
-    ui.outro(`Updated experiment ${experimentKey}`);
+    ui.outro(`Updated ${updated.kind === "flag" ? "flag" : "experiment"} ${experimentKey}`);
     ui.log(pageUrl);
   }
 

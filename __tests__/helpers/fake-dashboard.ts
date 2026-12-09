@@ -7,6 +7,9 @@ import type { CliUI } from "../../src/cli/ui/contract";
 export const FAKE_APP_ID = "11111111-2222-3333-4444-555555555555";
 export const GOOD_KEY = "good-cli-key-0123456789";
 
+/** The one feature flag the fake dashboard holds; GET and PATCH on it return it as stored. */
+export const FAKE_FLAG_KEY = "DarkMode";
+
 type LoginKeys = { cliKey: string; appId: string; publishableKey: string };
 
 export type FakeDashboard = {
@@ -25,6 +28,16 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
   for await (const chunk of req) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks).toString("utf8");
 }
+
+const FLAG_RECORD = {
+  key: FAKE_FLAG_KEY,
+  name: "Dark mode",
+  kind: "flag",
+  status: "running",
+  variants: ["A", "B"],
+  rolloutPercent: 0,
+  metrics: [],
+};
 
 export async function startFakeDashboard(): Promise<FakeDashboard> {
   const codes = new Map<string, { codeChallenge: string; keys: LoginKeys }>();
@@ -52,21 +65,27 @@ export async function startFakeDashboard(): Promise<FakeDashboard> {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(issued.keys));
       return;
     }
-    if (req.url !== "/api/experiments/whoami") {
+    const json = (status: number, body: unknown) =>
+      res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    const isFlag = req.url === `/api/experiments/experiments/${FAKE_FLAG_KEY}`;
+    if (req.url !== "/api/experiments/whoami" && !isFlag) {
       res.writeHead(404).end();
       return;
     }
     if (req.headers["authorization"] !== `Bearer ${GOOD_KEY}` || req.headers["x-app-id"] !== FAKE_APP_ID) {
-      res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid CLI Key" }));
+      json(401, { error: "Invalid CLI Key" });
       return;
     }
-    res.writeHead(200, { "Content-Type": "application/json" }).end(
-      JSON.stringify({
-        app: { id: FAKE_APP_ID, name: "Test App" },
-        organization: { id: "org", name: "Test Org", subdomain: "test-org" },
-        actor: { kind: "cli_key", role: "owner" },
-      })
-    );
+    if (isFlag) {
+      const patch = req.method === "PATCH" ? (JSON.parse(await readBody(req)) as Record<string, unknown>) : {};
+      json(200, { experiment: { ...FLAG_RECORD, ...patch } });
+      return;
+    }
+    json(200, {
+      app: { id: FAKE_APP_ID, name: "Test App" },
+      organization: { id: "org", name: "Test Org", subdomain: "test-org" },
+      actor: { kind: "cli_key", role: "owner" },
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
