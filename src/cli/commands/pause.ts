@@ -32,11 +32,11 @@ export async function runPauseCommand(
     const experiments = (await listExperiments(config)).filter(
       (e) => e.status === "running"
     );
-    if (experiments.length === 0) throw new Error("No running experiments");
+    if (experiments.length === 0) throw new Error("No running experiments or flags");
     id = await pickKey(ui, {
       command: "pause",
       canAsk,
-      question: "Select experiment to pause",
+      question: "Select experiment or flag to pause",
       options: experiments.map((e) => ({
         label: `${e.key} (${e.kind ?? "experiment"}, ${e.status})`,
         value: e.key,
@@ -96,11 +96,11 @@ export async function runContinueCommand(
     const experiments = (await listExperiments(config)).filter(
       (e) => e.status === "paused"
     );
-    if (experiments.length === 0) throw new Error("No paused experiments");
+    if (experiments.length === 0) throw new Error("No paused experiments or flags");
     id = await pickKey(ui, {
       command: "continue",
       canAsk,
-      question: "Select experiment to continue",
+      question: "Select experiment or flag to continue",
       options: experiments.map((e) => ({
         label: `${e.key} (${e.kind ?? "experiment"}, ${e.status})`,
         value: e.key,

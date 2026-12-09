@@ -536,7 +536,7 @@ const mainCommand = defineCommand({
     ),
     pause: guarded(
       defineCommand({
-        meta: { name: "pause", description: "Pause an experiment (fallback to A / off)" },
+        meta: { name: "pause", description: "Pause an experiment (falls back to A) or a flag (turns off)" },
         args: {
           ...sharedFlags,
           id: { type: "positional", description: "Experiment or flag key", required: false },
@@ -560,7 +560,7 @@ const mainCommand = defineCommand({
     ),
     continue: guarded(
       defineCommand({
-        meta: { name: "continue", description: "Resume a paused experiment" },
+        meta: { name: "continue", description: "Resume a paused experiment or flag" },
         args: {
           ...sharedFlags,
           id: { type: "positional", description: "Experiment or flag key", required: false },
