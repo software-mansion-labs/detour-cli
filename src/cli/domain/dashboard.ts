@@ -954,6 +954,26 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
   }
 }
 
+/** What `/api/experiments/cli-login/exchange` trades a login code for. */
+export type LoginKeys = { cliKey: string; appId: string; publishableKey: string };
+
+/**
+ * Trades the one-time code /cli-login sent to the callback for the App's keys. The code
+ * works once and only with the verifier whose challenge the login URL carried.
+ */
+export async function exchangeLoginCode(code: string, codeVerifier: string): Promise<LoginKeys> {
+  const res = await dashboardFetch(`${experimentsApiUrl()}/cli-login/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, codeVerifier }),
+  });
+  const keys = await readJson<Partial<LoginKeys>>(res);
+  if (!keys.cliKey || !keys.appId || !keys.publishableKey) {
+    throw new Error("The dashboard answered the login without the App's keys.");
+  }
+  return { cliKey: keys.cliKey, appId: keys.appId, publishableKey: keys.publishableKey };
+}
+
 /** The App's names as the dashboard gives them for its CLI Key; null when it cannot say, as offline. */
 export async function whoAmINames(appId: string, cliApiKey: string): Promise<AppNames | null> {
   const info = await getWhoAmI({ appId, cliApiKey });

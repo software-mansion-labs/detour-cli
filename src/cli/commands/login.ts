@@ -1,5 +1,5 @@
 import http from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import pc from "picocolors";
 import type { CliUI } from "../ui/contract";
@@ -13,7 +13,12 @@ import {
   unreadableCredentialApps,
   type AppNames,
 } from "../domain/credentials";
-import { getWhoAmI } from "../domain/dashboard";
+import {
+  DashboardHttpError,
+  exchangeLoginCode,
+  getWhoAmI,
+  type LoginKeys,
+} from "../domain/dashboard";
 import { resolveCliCommand } from "../domain/resolve-cli";
 import { createJsonEmitter } from "../util/json-output";
 
@@ -114,7 +119,7 @@ function renderCallbackPage(
 </html>`;
 }
 
-/** The callback URL holds the keys, so the page must not be cached or sent as a referrer. */
+/** The callback URL holds the login code, so the page must not be cached or sent as a referrer. */
 const CALLBACK_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
@@ -242,8 +247,10 @@ async function verifiedNames(appId: string, cliApiKey: string, cli: string): Pro
 }
 
 /**
- * The `state` nonce stops other pages from sending a key. Keys never appear in the output.
- * `--json` prints the URL instead of opening a browser.
+ * The `state` nonce stops other pages from answering this login. The callback brings a one-time
+ * code, never a key, and only this process knows the PKCE verifier that trades it for the keys.
+ * So the browser history holds nothing that works, and a login the CLI gave up on mints no key.
+ * Keys never appear in the output. `--json` prints the URL instead of opening a browser.
  */
 export async function runLoginCommand(
   ui: CliUI,
@@ -266,6 +273,8 @@ export async function runLoginCommand(
 
   try {
     const state = randomBytes(32).toString("base64url");
+    const codeVerifier = randomBytes(32).toString("base64url");
+    const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
 
     const { cliKey, appId, publishableKey, names } = await new Promise<{
       cliKey: string;
@@ -311,17 +320,14 @@ export async function runLoginCommand(
               return;
             }
 
-            const cliKey = reqUrl.searchParams.get("cliKey");
-            const appId = reqUrl.searchParams.get("appId");
-            const publishableKey = reqUrl.searchParams.get("publishableKey");
-
-            if (!cliKey || !appId || !publishableKey) {
+            const code = reqUrl.searchParams.get("code");
+            if (!code) {
               res.writeHead(400, CALLBACK_HEADERS);
               res.end(
                 renderCallbackPage(
                   "error",
                   "Login failed",
-                  `The dashboard did not send the CLI its keys. Run ${cli} login again.`
+                  `The dashboard did not send the CLI a login code. Run ${cli} login again.`
                 )
               );
               return;
@@ -334,6 +340,31 @@ export async function runLoginCommand(
             }
             claimed = true;
 
+            let keys: LoginKeys;
+            try {
+              keys = await exchangeLoginCode(code, codeVerifier);
+            } catch (error) {
+              res.writeHead(400, CALLBACK_HEADERS);
+              res.end(
+                renderCallbackPage(
+                  "error",
+                  "Login failed",
+                  `The dashboard did not accept the login code, so the CLI stored nothing. Run ${cli} login again.`
+                )
+              );
+              finish();
+              const reason = error instanceof Error ? error.message : String(error);
+              reject(
+                new Error(
+                  error instanceof DashboardHttpError
+                    ? `The dashboard did not accept the login code (HTTP ${error.status}): it expired, was used already or came from another login. Nothing was stored. Run \`${cli} login\` again.`
+                    : `Could not reach the dashboard to finish the login (${reason}). Nothing was stored. Run \`${cli} login\` again.`
+                )
+              );
+              return;
+            }
+
+            const { cliKey, appId, publishableKey } = keys;
             try {
               const names = await verifiedNames(appId, cliKey, cli);
               res.writeHead(200, CALLBACK_HEADERS);
@@ -371,6 +402,7 @@ export async function runLoginCommand(
           const login = new URL(`${BASE_URL}/cli-login`);
           login.searchParams.set("callback", callbackUrl);
           login.searchParams.set("state", state);
+          login.searchParams.set("code_challenge", codeChallenge);
           const loginUrl = login.toString();
 
           if (json.enabled) {
