@@ -3,6 +3,10 @@
   "version": "0.6.2",
   "description": "CLI and MCP server for setting up Detour Experiments (A/B tests and Feature Flags) in Expo and React Native apps",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/software-mansion-labs/detour-cli.git"
+  },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
