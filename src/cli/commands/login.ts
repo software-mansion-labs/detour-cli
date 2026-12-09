@@ -14,9 +14,9 @@ import {
   type AppNames,
 } from "../domain/credentials";
 import {
-  DashboardHttpError,
   exchangeLoginCode,
   getWhoAmI,
+  LoginExchangeError,
   type LoginKeys,
 } from "../domain/dashboard";
 import { resolveCliCommand } from "../domain/resolve-cli";
@@ -227,6 +227,36 @@ function followUps(input: FollowUpInput): string[] {
   return lines;
 }
 
+/** Why the login code bought no keys, as one sentence for the terminal and the callback page. */
+function exchangeFailure(error: unknown): string {
+  if (!(error instanceof LoginExchangeError)) {
+    return `The login failed: ${error instanceof Error ? error.message : String(error)}.`;
+  }
+  switch (error.reason) {
+    case "unreachable":
+      return `Could not reach the dashboard to finish the login (${error.message}).`;
+    case "invalid_response":
+      return "The dashboard answered the login without the App's keys.";
+    case "refused":
+      if (error.status === 401) {
+        return "The dashboard did not accept the login code (HTTP 401): it expired, was used already or came from another login.";
+      }
+      if (error.status === 429) {
+        return "Too many logins from this address (HTTP 429). Wait a minute and try again.";
+      }
+      return endSentence(`The dashboard refused the login (HTTP ${error.status}): ${error.serverMessage ?? "no reason given"}`);
+  }
+}
+
+function endSentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** The dashboard's error text goes into the callback page, so it must not become markup. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 /** Throws when the dashboard does not accept the key, so a bad key is never stored. */
 async function verifiedNames(appId: string, cliApiKey: string, cli: string): Promise<AppNames> {
   const info = await getWhoAmI({ appId, cliApiKey });
@@ -344,23 +374,17 @@ export async function runLoginCommand(
             try {
               keys = await exchangeLoginCode(code, codeVerifier);
             } catch (error) {
+              const failure = exchangeFailure(error);
               res.writeHead(400, CALLBACK_HEADERS);
               res.end(
                 renderCallbackPage(
                   "error",
                   "Login failed",
-                  `The dashboard did not accept the login code, so the CLI stored nothing. Run ${cli} login again.`
+                  `${escapeHtml(failure)} The CLI stored nothing. Run ${cli} login again.`
                 )
               );
               finish();
-              const reason = error instanceof Error ? error.message : String(error);
-              reject(
-                new Error(
-                  error instanceof DashboardHttpError
-                    ? `The dashboard did not accept the login code (HTTP ${error.status}): it expired, was used already or came from another login. Nothing was stored. Run \`${cli} login\` again.`
-                    : `Could not reach the dashboard to finish the login (${reason}). Nothing was stored. Run \`${cli} login\` again.`
-                )
-              );
+              reject(new Error(`${failure} Nothing was stored. Run \`${cli} login\` again.`));
               return;
             }
 

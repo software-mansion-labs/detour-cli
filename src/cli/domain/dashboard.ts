@@ -958,20 +958,70 @@ export async function getWhoAmI(auth?: DashboardAuth): Promise<WhoAmIResult> {
 export type LoginKeys = { cliKey: string; appId: string; publishableKey: string };
 
 /**
+ * Why a login code was not traded for keys. `refused` carries the dashboard's own
+ * `error` text in `serverMessage`, without the hints `readJson` adds for other routes.
+ */
+export class LoginExchangeError extends Error {
+  readonly reason: "unreachable" | "refused" | "invalid_response";
+  readonly status: number | undefined;
+  readonly code: string | undefined;
+  readonly serverMessage: string | undefined;
+
+  constructor(
+    reason: LoginExchangeError["reason"],
+    message: string,
+    details: { status?: number; code?: string; serverMessage?: string } = {}
+  ) {
+    super(message);
+    this.name = "LoginExchangeError";
+    this.reason = reason;
+    this.status = details.status;
+    this.code = details.code;
+    this.serverMessage = details.serverMessage;
+  }
+}
+
+/**
  * Trades the one-time code /cli-login sent to the callback for the App's keys. The code
  * works once and only with the verifier whose challenge the login URL carried.
  */
 export async function exchangeLoginCode(code: string, codeVerifier: string): Promise<LoginKeys> {
-  const res = await dashboardFetch(`${experimentsApiUrl()}/cli-login/exchange`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, codeVerifier }),
-  });
-  const keys = await readJson<Partial<LoginKeys>>(res);
-  if (!keys.cliKey || !keys.appId || !keys.publishableKey) {
-    throw new Error("The dashboard answered the login without the App's keys.");
+  let res: Response;
+  try {
+    res = await dashboardFetch(`${experimentsApiUrl()}/cli-login/exchange`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, codeVerifier }),
+    });
+  } catch (error) {
+    throw new LoginExchangeError("unreachable", error instanceof Error ? error.message : String(error));
   }
-  return { cliKey: keys.cliKey, appId: keys.appId, publishableKey: keys.publishableKey };
+
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Checked below: an error page or a proxy's answer is not JSON.
+  }
+  const fields = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+
+  if (!res.ok) {
+    const serverMessage = typeof fields["error"] === "string" ? fields["error"] : undefined;
+    throw new LoginExchangeError("refused", serverMessage ?? `HTTP ${res.status}`, {
+      status: res.status,
+      ...(typeof fields["code"] === "string" ? { code: fields["code"] } : {}),
+      ...(serverMessage ? { serverMessage } : {}),
+    });
+  }
+
+  const { cliKey, appId, publishableKey } = fields;
+  if (typeof cliKey !== "string" || typeof appId !== "string" || typeof publishableKey !== "string") {
+    throw new LoginExchangeError("invalid_response", "The dashboard answered the login without the App's keys.", {
+      status: res.status,
+    });
+  }
+  return { cliKey, appId, publishableKey };
 }
 
 /** The App's names as the dashboard gives them for its CLI Key; null when it cannot say, as offline. */

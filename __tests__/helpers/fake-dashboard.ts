@@ -15,6 +15,8 @@ export type FakeDashboard = {
   issueLoginCode(codeChallenge: string, keys: LoginKeys): string;
   /** How many codes were traded for keys. */
   exchanges(): number;
+  /** The next exchange answers with this status and raw body instead of trading the code. */
+  failNextExchange(status: number, body: string): void;
   close(): Promise<void>;
 };
 
@@ -27,9 +29,16 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
 export async function startFakeDashboard(): Promise<FakeDashboard> {
   const codes = new Map<string, { codeChallenge: string; keys: LoginKeys }>();
   let exchanges = 0;
+  let nextExchangeFailure: { status: number; body: string } | null = null;
   const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && req.url === "/api/experiments/cli-login/exchange") {
       const { code, codeVerifier } = JSON.parse(await readBody(req)) as { code: string; codeVerifier: string };
+      if (nextExchangeFailure) {
+        const { status, body } = nextExchangeFailure;
+        nextExchangeFailure = null;
+        res.writeHead(status).end(body);
+        return;
+      }
       const issued = codes.get(code);
       codes.delete(code);
       const challenge = createHash("sha256").update(String(codeVerifier)).digest("base64url");
@@ -69,6 +78,9 @@ export async function startFakeDashboard(): Promise<FakeDashboard> {
       return code;
     },
     exchanges: () => exchanges,
+    failNextExchange(status, body) {
+      nextExchangeFailure = { status, body };
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

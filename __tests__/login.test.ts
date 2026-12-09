@@ -159,4 +159,55 @@ describe("login", () => {
     await refused;
     assert.equal(fs.existsSync(credentialsPath()), false);
   });
+
+  for (const { name, status, body, message } of [
+    {
+      name: "the Member's CLI Key cap, with the dashboard's own text",
+      status: 409,
+      body: JSON.stringify({
+        error: "You already have 20 active CLI Keys for this App. Revoke one you no longer use.",
+        code: "quota_exceeded",
+      }),
+      message: /refused the login \(HTTP 409\): You already have 20 active CLI Keys.*Nothing was stored/,
+    },
+    {
+      name: "the exchange rate limit",
+      status: 429,
+      body: JSON.stringify({ error: "Rate limit exceeded", code: "rate_limited" }),
+      message: /Too many logins from this address \(HTTP 429\).*Nothing was stored/,
+    },
+    {
+      name: "a server error",
+      status: 500,
+      body: JSON.stringify({ error: "Internal error", code: "internal_error" }),
+      message: /refused the login \(HTTP 500\): Internal error\. Nothing was stored/,
+    },
+    {
+      name: "an answer without the keys",
+      status: 200,
+      body: JSON.stringify({ appId: FAKE_APP_ID }),
+      message: /answered the login without the App's keys.*Nothing was stored/,
+    },
+    {
+      name: "an answer that is not JSON",
+      status: 200,
+      body: "<html>gateway</html>",
+      message: /answered the login without the App's keys.*Nothing was stored/,
+    },
+  ]) {
+    it(`names ${name} and stores nothing`, async () => {
+      dashboard.failNextExchange(status, body);
+      const ui = recordingUI();
+      const refused = assert.rejects(runLoginCommand(ui, cwd), (error: Error) => {
+        assert.match(error.message, message);
+        assert.doesNotMatch(error.message, /Could not reach|expired, was used already/);
+        return true;
+      });
+      const { page } = await authorize(dashboard, ui.lines);
+      assert.equal(page.status, 400);
+      assert.doesNotMatch(await page.text(), /<html>gateway/);
+      await refused;
+      assert.equal(fs.existsSync(credentialsPath()), false);
+    });
+  }
 });
