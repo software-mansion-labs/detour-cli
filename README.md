@@ -44,7 +44,7 @@ Install `@react-native-async-storage/async-storage` if the app does not have it.
 
 ## Usage
 
-Run the CLI through your package manager, for example `npx detour doctor`.
+Commands are written as `detour <command>`. Run them as `npx @swmansion/detour-cli <command>`, for example `npx @swmansion/detour-cli doctor`. Without `@swmansion/detour-cli` in the app, `npx detour` downloads another npm package.
 
 ```bash
 detour new experiment PromoBanner --component src/components/Header.tsx --metric cta_click

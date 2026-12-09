@@ -5,7 +5,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-import { FAKE_APP_ID, GOOD_KEY, closedPortUrl, startFakeDashboard, type FakeDashboard } from "./helpers/fake-dashboard";
+import { FAKE_APP_ID, FAKE_FLAG_KEY, GOOD_KEY, closedPortUrl, startFakeDashboard, type FakeDashboard } from "./helpers/fake-dashboard";
 
 const REPO = path.resolve(__dirname, "..");
 const CLI = path.join(REPO, "src", "cli", "index.ts");
@@ -187,5 +187,18 @@ describe("init editor MCP configs", { timeout: 60_000 }, () => {
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /Created .*\.mcp\.json/);
+  });
+});
+
+describe("update on a flag", { timeout: 60_000 }, () => {
+  it("names it a flag in the summary and links its Feature flags page", async () => {
+    const dir = project({ expo: "*" });
+    const home = homeWith({ [FAKE_APP_ID]: GOOD_KEY });
+    const init = await run(["init", "--yes", "--json", "--skip-mcp-config", "--skip-install", "--app-id", FAKE_APP_ID], { cwd: dir, home });
+    assert.equal(init.status, 0, init.stdout + init.stderr);
+    const result = await run(["update", FAKE_FLAG_KEY, "--rollout", "50", "--yes"], { cwd: dir, home, env: { NO_COLOR: "1" } });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`Updated flag ${FAKE_FLAG_KEY}`));
+    assert.match(result.stdout, new RegExp(`feature-flags/${FAKE_FLAG_KEY}`));
   });
 });

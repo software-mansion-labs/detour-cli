@@ -388,11 +388,11 @@ const mainCommand = defineCommand({
       defineCommand({
         meta: {
           name: "update",
-          description: "Update experiment settings, metric models, or funnel steps",
+          description: "Update an experiment or a flag: rollout, weights, name, metrics",
         },
         args: {
           ...sharedFlags,
-          id: { type: "positional", description: "Experiment key", required: false },
+          id: { type: "positional", description: "Experiment or flag key", required: false },
           metric: { type: "string", description: "Primary metric name" },
           metricType: {
             type: "string",
@@ -495,7 +495,7 @@ const mainCommand = defineCommand({
         },
         args: {
           ...sharedFlags,
-          id: { type: "positional", description: "Experiment key", required: false },
+          id: { type: "positional", description: "Experiment or flag key", required: false },
           winner: {
             type: "string",
             description:
@@ -536,10 +536,10 @@ const mainCommand = defineCommand({
     ),
     pause: guarded(
       defineCommand({
-        meta: { name: "pause", description: "Pause an experiment (fallback to A / off)" },
+        meta: { name: "pause", description: "Pause an experiment (falls back to A) or a flag (turns off)" },
         args: {
           ...sharedFlags,
-          id: { type: "positional", description: "Experiment key", required: false },
+          id: { type: "positional", description: "Experiment or flag key", required: false },
         },
         async run({ args }) {
           const yes = asBool(args["yes"] || args["ci"]);
@@ -560,10 +560,10 @@ const mainCommand = defineCommand({
     ),
     continue: guarded(
       defineCommand({
-        meta: { name: "continue", description: "Resume a paused experiment" },
+        meta: { name: "continue", description: "Resume a paused experiment or flag" },
         args: {
           ...sharedFlags,
-          id: { type: "positional", description: "Experiment key", required: false },
+          id: { type: "positional", description: "Experiment or flag key", required: false },
         },
         async run({ args }) {
           const yes = asBool(args["yes"] || args["ci"]);
@@ -592,7 +592,7 @@ const mainCommand = defineCommand({
           yes: sharedFlags.yes,
           ci: sharedFlags.ci,
           json: sharedFlags.json,
-          id: { type: "positional", description: "Experiment key", required: false },
+          id: { type: "positional", description: "Experiment or flag key", required: false },
           platform: { type: "string", description: "ios (default) or android" },
           device: {
             type: "string",
@@ -697,7 +697,7 @@ const mainCommand = defineCommand({
           ...sharedFlags,
           id: {
             type: "positional",
-            description: "Experiment key",
+            description: "Experiment or flag key",
             required: false,
           },
           type: {
@@ -1014,7 +1014,7 @@ const mainCommand = defineCommand({
           ...sharedFlags,
           id: {
             type: "positional",
-            description: "Experiment key to diagnose (optional)",
+            description: "Experiment or flag key to diagnose (optional)",
             required: false,
           },
           offline: {
