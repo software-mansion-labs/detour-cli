@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import pc from "picocolors";
 import type { CliUI } from "../ui/contract";
-import { PACKAGE_NAME, SETUP_DOCS_URL } from "../../constants";
+import { CLI_PACKAGE_NAME, PACKAGE_NAME, SETUP_DOCS_URL } from "../../constants";
 import { APP_ID_ENV, BASE_URL } from "../../config";
 import { CLI_VERSION } from "../../version";
 import { readAppEnv, type EnvValue } from "../domain/app-env";
@@ -160,7 +160,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   const created: string[] = [];
   const rel = (file: string) => path.relative(dir, file).split(path.sep).join("/") || ".";
 
-  if (!json.enabled) ui.intro(`detour init — ${PACKAGE_NAME} v${CLI_VERSION}`);
+  if (!json.enabled) ui.intro(`detour init — ${CLI_PACKAGE_NAME} v${CLI_VERSION}`);
   assertAppPackage(dir, Boolean(flags.library));
 
   const needsApp = !fs.existsSync(configPath) && !flags.library;
