@@ -106,7 +106,7 @@ export async function runLinksDoctorCommand(ui: CliUI, target: LinksTarget, flag
   const json = createJsonEmitter(Boolean(flags.json), ui);
   if (flags.device) {
     if (!flags.url) throw new Error("--device needs a link to open: links doctor <url> --device.");
-    if (!json.enabled) ui.intro(`links doctor --device — ${flags.url}`);
+    if (!json.enabled) ui.intro(`detour links doctor --device — ${flags.url}`);
     const report = await linksDeviceReport(target, { url: flags.url, ...(flags.platform ? { platform: flags.platform } : {}), ...(flags.deviceId ? { deviceId: flags.deviceId } : {}) });
     if (!json.enabled) {
       ui.note(`${LANDED[report.landedIn]}${report.handler ? ` (${report.handler})` : ""}`, `${report.platform} · ${report.device.name}`);
@@ -117,7 +117,7 @@ export async function runLinksDoctorCommand(ui: CliUI, target: LinksTarget, flag
     if (!report.ok) process.exitCode = 1;
     return;
   }
-  if (!json.enabled) ui.intro(flags.url ? `links doctor — ${flags.url}` : "links doctor — deep-link setup");
+  if (!json.enabled) ui.intro(flags.url ? `detour links doctor — ${flags.url}` : "detour links doctor — deep-link setup");
   const report = await linksDoctorReport(target, flags);
   if (!json.enabled) {
     const { ios, android } = report.project;

@@ -208,7 +208,7 @@ check reports that it was skipped rather than failing. It needs B3.
 ## M3. Short links and stats (needs B1)
 
 The dashboard client lives in `src/cli/domain/links/api.ts`. It uses `dashboardFetch`, `dashboardHeaders`
-and `readJson` from `src/cli/domain/dashboard.ts`, and calls `${dashboardBaseUrl()}/api/manage/…` and
+and `readJson` from `src/cli/domain/dashboard.ts`, and calls `${BASE_URL}/api/manage/…` and
 `/api/analytics/stats`.
 
 | CLI | MCP | Route | Notes |

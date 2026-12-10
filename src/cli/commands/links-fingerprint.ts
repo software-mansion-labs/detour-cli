@@ -66,7 +66,7 @@ function describeFingerprint(fingerprint: Fingerprint): string {
 export async function runLinksFingerprintCommand(ui: CliUI, target: LinksTarget, flags: LinksFingerprintFlags): Promise<void> {
   const json = createJsonEmitter(Boolean(flags.json), ui);
   const cli = resolveCliCommand(target.projectDir);
-  if (!json.enabled) ui.intro("links fingerprint — Android signing keys");
+  if (!json.enabled) ui.intro("detour links fingerprint — Android signing keys");
   const report = await linksFingerprintReport(target, flags);
 
   let pushed: SigningIdentityResult | undefined;
