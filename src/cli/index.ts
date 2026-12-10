@@ -1065,9 +1065,14 @@ export async function renderUsageWithRequirements<T extends ArgsDef>(cmd: Comman
   return requires ? `${usage}\n${pc.underline(pc.bold("REQUIRES"))}\n\n  ${requires}\n` : usage;
 }
 
+/** Prints `--version` itself: citty logs it through consola, which prefixes `[log]` in CI. */
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const extracted = extractConfigFlag(argv);
   globalConfigPath = extracted.configPath;
+  if (extracted.argv.length === 1 && extracted.argv[0] === "--version") {
+    console.log(CLI_VERSION);
+    return;
+  }
   await runMain(mainCommand, {
     rawArgs: extracted.argv,
     showUsage: async (cmd, parent) => {
