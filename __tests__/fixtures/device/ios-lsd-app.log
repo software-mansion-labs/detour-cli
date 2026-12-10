@@ -1,0 +1,3 @@
+Timestamp               Ty Process[PID:TID]
+2026-10-27 14:40:12.104 Df CoreSimulatorBridge[22314:28c06d] Opening URL (https://acme.godetour.link/abc123/promo) with com.apple.mobilesafari
+2026-10-27 14:40:12.530 Df lsd[22412:28bf6c] [com.apple.FrontBoard:Common] [FBSSystemService][0xa91] Sending request to open "com.acme.app" with action(s): UIActivityContinuationAction

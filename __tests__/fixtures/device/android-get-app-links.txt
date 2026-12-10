@@ -1,0 +1,7 @@
+  com.google.android.apps.messaging:
+    ID: d68564b4-1f58-4057-b92e-90dc2aea59d9
+    Signatures: [0B:C6:37:AB:D1:BE:F2:50:1F:60:09:24:72:EB:15:CC:97:26:88:B0:51:0C:94:1E:44:F4:F1:35:D6:A3:94:55]
+    Domain verification state:
+      messages.google.com: verified
+      rcs.me: verified
+      rbm.goog: verified

@@ -2,7 +2,7 @@
 
 # `@swmansion/detour-cli`
 
-The `detour` CLI and an MCP server for coding agents. For Detour Experiments, experiments with two to six variants (A/B/n) and feature flags for Expo and React Native declared in TypeScript with the `@swmansion/react-native-detour-experiments` SDK.
+The `detour` CLI and an MCP server for coding agents. For Detour Experiments, experiments with two to six variants (A/B/n) and feature flags for Expo and React Native declared in TypeScript with the `@swmansion/react-native-detour-experiments` SDK. For Detour links, setup checks, signing fingerprints, short links and stats in any app.
 
 ## Quick links
 - Documentation: https://detour.swmansion.com/docs/experiments/sdk-cli/cli/
@@ -61,6 +61,23 @@ const { enabled } = useFeatureFlag(DarkMode);
 ```
 
 `init` and `login` need a terminal. Before the first experiment or flag, an owner or admin of your Organization accepts the Experiments terms in the dashboard's Experiments tab. A coding agent runs the other steps through the MCP server. See [MCP Quickstart](https://detour.swmansion.com/docs/experiments/getting-started/mcp-quickstart/).
+
+## Links
+
+The `links` commands work in any app with Detour links, React Native, Expo, native iOS and Android or Flutter, and need no `detour-experiments.config.json`. Each one has an MCP tool that returns what the command prints with `--json`.
+
+```bash
+detour links doctor                                   # local config vs the AASA and assetlinks.json Detour serves
+detour links doctor https://acme.godetour.link/abc123/promo --device  # open it on a simulator or device: app or browser, and why
+detour links fingerprint                               # Android SHA-256 for the dashboard, and which builds each key signs
+detour links fingerprint --push                        # send them to the dashboard
+detour links create "/products/42?ref=summer" --name "Summer sale"
+detour links create --web-only-url https://acme.com/promo     # always opens the page in the browser
+detour links list
+detour links stats --type links --short-link Xy12
+```
+
+`links doctor` and `links fingerprint` need no login. The other commands use the CLI Key from `login` and act on the App from `--app-id`, the config, `EXPO_PUBLIC_DETOUR_APP_ID`, or the only stored App. Every `links doctor --device` run counts as a click in the stats. For a guided setup, a coding agent uses the MCP prompt `setup-deep-links`.
 
 ## Guides
 

@@ -5,6 +5,8 @@ import {
   type ArgsDef,
   type CommandDef,
 } from "citty";
+import fs from "node:fs";
+import path from "node:path";
 import pc from "picocolors";
 import type { CliUI } from "./ui/contract";
 import { createLoggingUI } from "./ui/logging";
@@ -23,6 +25,19 @@ import { runDoctorCommand } from "./commands/doctor";
 import { runMcpCommand } from "./commands/mcp";
 import { runCaptureCommand } from "./commands/capture";
 import { runWhoAmICommand } from "./commands/whoami";
+import { runLinksFingerprintCommand } from "./commands/links-fingerprint";
+import { parsePlatform, runLinksDoctorCommand } from "./commands/links-doctor";
+import {
+  runLinksBaseCommand,
+  runLinksCreateCommand,
+  runLinksDeleteCommand,
+  runLinksListCommand,
+  runLinksStatsCommand,
+  runLinksUpdateCommand,
+} from "./commands/links-short";
+import { parseMetadataArg } from "./domain/links/short-links";
+import { LINK_STAT_PLATFORMS, LINK_STAT_TYPES } from "./domain/links/stats";
+import { resolveLinksTarget, type LinksTarget } from "./domain/links/target";
 import { CLI_VERSION } from "../version";
 import { CLI_NAME } from "../constants";
 import { STAT_FLAG_ARGS, type StatParamFlags } from "./domain/stat-params";
@@ -172,6 +187,36 @@ const sharedFlags = {
   },
 };
 
+/** Shared by every `links` command; none of them needs detour-experiments.config.json. */
+const linksFlags = {
+  appId: {
+    type: "string" as const,
+    description: "The App to act on (default: the config's, else EXPO_PUBLIC_DETOUR_APP_ID, else the only stored App)",
+    alias: "app-id",
+  },
+  cwd: {
+    type: "string" as const,
+    description: "The app's directory (default: the current directory)",
+  },
+};
+
+/** Reads an `@file` argument relative to the current directory. */
+function readArgFile(file: string): string {
+  return fs.readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+/** The project and App a `links` command acts on. */
+function linksTarget(args: Record<string, unknown>): LinksTarget {
+  const configAppId = (() => {
+    try {
+      return optionalConfig()?.appId;
+    } catch {
+      return undefined;
+    }
+  })();
+  return resolveLinksTarget({ projectDir: asString(args["cwd"]), appId: asString(args["appId"]), configAppId });
+}
+
 /** Name, key and description, shared by `new experiment` and `new flag`. */
 const identityArgs = {
   key: {
@@ -237,7 +282,7 @@ const mainCommand = defineCommand({
   meta: {
     name: CLI_NAME,
     description:
-      "Detour Experiments — A/B testing and feature flags for Expo and React Native (deterministic CLI, no LLM)",
+      "Detour — A/B tests, feature flags and deep links for Expo, React Native and native apps (deterministic CLI, no LLM)",
     version: CLI_VERSION,
   },
   subCommands: {
@@ -1038,6 +1083,227 @@ const mainCommand = defineCommand({
         },
       })
     ),
+    links: defineCommand({
+      meta: {
+        name: "links",
+        description: "Deep links: check the app's link setup, read signing fingerprints, manage short links and their stats",
+      },
+      subCommands: {
+        doctor: guarded(
+          defineCommand({
+            meta: {
+              name: "doctor",
+              description: "Check the app's deep-link config against the AASA and assetlinks.json its link hosts serve",
+            },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              url: { type: "positional", description: "A link to check, e.g. https://acme.godetour.link/abc123/promo", required: false },
+              platform: { type: "string", description: "Check only ios or android" },
+              offline: { type: "boolean", description: "Skip every network check" },
+              device: { type: "boolean", description: "Open the link on a booted iOS simulator or a connected Android device and say where it went (counts as a click)" },
+              deviceId: { type: "string", description: "With --device: a simulator UDID or an adb serial", alias: "device-id" },
+            },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: asBool(args["yes"] || args["ci"]), force: false, json });
+              const url = asString(args["url"]);
+              const platform = parsePlatform(asString(args["platform"]));
+              await runLinksDoctorCommand(ui, linksTarget(args), {
+                json,
+                ...(url ? { url } : {}),
+                ...(platform ? { platform } : {}),
+                ...(asBool(args["offline"]) ? { offline: true } : {}),
+                ...(asBool(args["device"]) ? { device: true } : {}),
+                ...(asString(args["deviceId"]) ? { deviceId: asString(args["deviceId"])! } : {}),
+              });
+            },
+          })
+        ),
+        fingerprint: guarded(
+          defineCommand({
+            meta: {
+              name: "fingerprint",
+              description: "Print Android signing SHA-256 fingerprints for the dashboard, and which builds each key signs",
+            },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              apk: { type: "string", description: "Read the signing certificate of this APK or AAB" },
+              keystore: { type: "string", description: "Read a release keystore (needs --storepass)" },
+              alias: { type: "string", description: "With --keystore: the key alias" },
+              storepass: { type: "string", description: "With --keystore: the store password" },
+              gradle: { type: "boolean", description: "Also run ./gradlew signingReport (can take minutes)" },
+              variant: { type: "string", description: "With --gradle: only this build variant, e.g. release" },
+              push: { type: "boolean", description: "Send the fingerprints to the dashboard (asks first; needs login)" },
+              production: { type: "boolean", description: "With --push: also set the Production certificate (exactly one release key)" },
+            },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes, force: false, json });
+              const optional = (name: string) => {
+                const value = asString(args[name]);
+                return value ? { [name]: value } : {};
+              };
+              await runLinksFingerprintCommand(ui, linksTarget(args), {
+                yes,
+                json,
+                ...optional("apk"),
+                ...optional("keystore"),
+                ...optional("alias"),
+                ...optional("storepass"),
+                ...optional("variant"),
+                ...(asBool(args["gradle"]) ? { gradle: true } : {}),
+                ...(asBool(args["push"]) ? { push: true } : {}),
+                ...(asBool(args["production"]) ? { production: true } : {}),
+              });
+            },
+          })
+        ),
+        list: guarded(
+          defineCommand({
+            meta: { name: "list", description: "List the App's short links, newest first" },
+            args: { ...sharedFlags, ...linksFlags, search: { type: "string", description: "Only links whose name, parameters, URL or hash contain this" } },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: true, force: false, json });
+              const search = asString(args["search"]);
+              await runLinksListCommand(ui, linksTarget(args), { json, ...(search ? { search } : {}) });
+            },
+          })
+        ),
+        create: guarded(
+          defineCommand({
+            meta: { name: "create", description: "Create a short link that opens a path in the app, or a web page with --web-only-url" },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              parameters: { type: "positional", description: 'The path and query the link opens, e.g. "/products/42?ref=summer"', required: false },
+              webOnlyUrl: { type: "string", description: "Instead of parameters: a web page the link always opens in the browser", alias: "web-only-url" },
+              name: { type: "string", description: "A label shown in the dashboard" },
+              metadata: { type: "string", description: "Link preview metadata as JSON, or @file with JSON" },
+            },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes, force: false, json });
+              const name = asString(args["name"]);
+              const metadata = asString(args["metadata"]);
+              const parameters = asString(args["parameters"]);
+              const webOnlyUrl = asString(args["webOnlyUrl"]);
+              await runLinksCreateCommand(ui, linksTarget(args), {
+                yes,
+                json,
+                ...(parameters !== undefined ? { parameters } : {}),
+                ...(webOnlyUrl !== undefined ? { webOnlyUrl } : {}),
+                ...(name !== undefined ? { name } : {}),
+                ...(metadata !== undefined ? { metadata: parseMetadataArg(metadata, readArgFile) } : {}),
+              });
+            },
+          })
+        ),
+        update: guarded(
+          defineCommand({
+            meta: { name: "update", description: "Change a short link's parameters, web-only URL, name or metadata" },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              ref: { type: "positional", description: "The short link's id, hash or URL", required: true },
+              parameters: { type: "string", description: "The path and query the link opens" },
+              webOnlyUrl: { type: "string", description: "The web page a web-only link opens", alias: "web-only-url" },
+              name: { type: "string", description: 'A new label ("" clears it)' },
+              metadata: { type: "string", description: "Link preview metadata as JSON, or @file with JSON (null clears it)" },
+              clearMetadata: { type: "boolean", description: "Remove the link preview metadata", alias: "clear-metadata" },
+            },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes, force: false, json });
+              const parameters = asString(args["parameters"]);
+              const webOnlyUrl = asString(args["webOnlyUrl"]);
+              const name = asString(args["name"]);
+              const metadata = asString(args["metadata"]);
+              await runLinksUpdateCommand(ui, linksTarget(args), {
+                yes,
+                json,
+                ref: asString(args["ref"]) ?? "",
+                ...(parameters !== undefined ? { parameters } : {}),
+                ...(webOnlyUrl !== undefined ? { webOnlyUrl } : {}),
+                ...(name !== undefined ? { name: name === "" ? null : name } : {}),
+                ...(asBool(args["clearMetadata"]) ? { metadata: null } : metadata !== undefined ? { metadata: parseMetadataArg(metadata, readArgFile) } : {}),
+              });
+            },
+          })
+        ),
+        delete: guarded(
+          defineCommand({
+            meta: { name: "delete", description: "Delete a short link (asks first; --yes skips the question)" },
+            args: { ...sharedFlags, ...linksFlags, ref: { type: "positional", description: "The short link's id, hash or URL", required: true } },
+            async run({ args }) {
+              const yes = asBool(args["yes"] || args["ci"]);
+              const json = asBool(args["json"]);
+              if (json && !yes) throw new Error("links delete --json needs --yes.");
+              const ui = await createUI({ yes, force: false, json });
+              await runLinksDeleteCommand(ui, linksTarget(args), { yes, json, ref: asString(args["ref"]) ?? "" });
+            },
+          })
+        ),
+        base: guarded(
+          defineCommand({
+            meta: { name: "base", description: "Show the App's base link, app hash and fallback" },
+            args: { ...sharedFlags, ...linksFlags },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: true, force: false, json });
+              await runLinksBaseCommand(ui, linksTarget(args), { json });
+            },
+          })
+        ),
+        stats: guarded(
+          defineCommand({
+            meta: { name: "stats", description: "Daily link stats: overview, per short link (links) or per App Event (events)" },
+            args: {
+              ...sharedFlags,
+              ...linksFlags,
+              type: { type: "string", description: "overview (default), links or events; links and events need a paid plan" },
+              since: { type: "string", description: "First day, e.g. 2026-10-01 (default: 30 days ago)" },
+              until: { type: "string", description: "Last day (default: today); at most 120 days in all" },
+              platform: { type: "string", description: "all (default), ios or android" },
+              shortLink: { type: "string", description: "Only this short link's rows (hash or URL); implies --type links", alias: "short-link" },
+              format: { type: "string", description: "json (default) or csv, printed as the dashboard exports it" },
+              all: { type: "boolean", description: "Every row, up to 10 000, instead of the first 1000" },
+            },
+            async run({ args }) {
+              const json = asBool(args["json"]);
+              const ui = await createUI({ yes: true, force: false, json });
+              const pick = <T extends string>(name: string, allowed: readonly T[]): T | undefined => {
+                const value = asString(args[name]);
+                if (value === undefined) return undefined;
+                if (!(allowed as readonly string[]).includes(value)) throw new Error(`--${name} takes ${allowed.join(", ")} (received "${value}").`);
+                return value as T;
+              };
+              const type = pick("type", LINK_STAT_TYPES);
+              const platform = pick("platform", LINK_STAT_PLATFORMS);
+              const format = pick("format", ["json", "csv"] as const);
+              const since = asString(args["since"]);
+              const until = asString(args["until"]);
+              const shortLink = asString(args["shortLink"]);
+              await runLinksStatsCommand(ui, linksTarget(args), {
+                json,
+                ...(type ? { type } : {}),
+                ...(platform ? { platform } : {}),
+                ...(format ? { format } : {}),
+                ...(since ? { since } : {}),
+                ...(until ? { until } : {}),
+                ...(shortLink ? { shortLink } : {}),
+                ...(asBool(args["all"]) ? { all: true } : {}),
+              });
+            },
+          })
+        ),
+      },
+    }),
     mcp: defineCommand({
       meta: {
         name: "mcp",
@@ -1051,8 +1317,17 @@ const mainCommand = defineCommand({
   },
 });
 
-/** What `--help` prints below a command's options, by command name. */
+/** What `--help` prints below a command's options, by command name, or `parent name` for a subcommand. */
 export const USAGE_REQUIREMENTS: Record<string, string> = {
+  "links doctor":
+    "Nothing for the file and network checks. With --device: a booted iOS simulator (Xcode) or a device in adb devices, with the app installed.",
+  "links fingerprint": "A JDK (keytool). With --apk: Android SDK build-tools (apksigner). With --push: a CLI Key (login) of an owner or admin.",
+  "links list": "A CLI Key (login) for the App.",
+  "links create": "A CLI Key (login) of an owner or admin. The free plan holds 50 short links.",
+  "links update": "A CLI Key (login) of an owner or admin.",
+  "links delete": "A CLI Key (login) of an owner or admin.",
+  "links base": "A CLI Key (login) for the App.",
+  "links stats": "A CLI Key (login) for the App. --type links and --type events need a paid plan.",
   capture:
     "An Expo Router app with a URL scheme, a development build running on a booted simulator or emulator (with Metro), a CLI Key (login), and the Experiments terms accepted in the dashboard by an owner or admin.",
 };
@@ -1060,7 +1335,8 @@ export const USAGE_REQUIREMENTS: Record<string, string> = {
 /** citty's usage, plus the command's requirements. */
 export async function renderUsageWithRequirements<T extends ArgsDef>(cmd: CommandDef<T>, parent?: CommandDef<T>): Promise<string> {
   const meta = typeof cmd.meta === "function" ? await cmd.meta() : await cmd.meta;
-  const requires = meta?.name ? USAGE_REQUIREMENTS[meta.name] : undefined;
+  const parentMeta = parent ? (typeof parent.meta === "function" ? await parent.meta() : await parent.meta) : undefined;
+  const requires = meta?.name ? (USAGE_REQUIREMENTS[`${parentMeta?.name ?? ""} ${meta.name}`] ?? USAGE_REQUIREMENTS[meta.name]) : undefined;
   const usage = await renderUsage(cmd, parent);
   return requires ? `${usage}\n${pc.underline(pc.bold("REQUIRES"))}\n\n  ${requires}\n` : usage;
 }
