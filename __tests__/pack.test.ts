@@ -60,11 +60,13 @@ describe("the npm package", { timeout: 180_000 }, () => {
     assert.deepEqual(packedFiles.filter((file) => file.startsWith("src/") || file === "detour-cli"), []);
   });
 
-  it("runs from the unpacked tarball", () => {
+  it("runs from the unpacked tarball and prints the bare version, in CI too", () => {
     const version = (JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8")) as { version: string }).version;
-    const result = runCli(["--version"]);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), version);
+    for (const env of [{ CI: "" }, { CI: "true", GITHUB_ACTIONS: "true" }]) {
+      const result = runCli(["--version"], env);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, `${version}\n`);
+    }
   });
 
   it("answers whoami --json with one JSON object and a failing exit code when not logged in", () => {
