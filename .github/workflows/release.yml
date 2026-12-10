@@ -1,7 +1,6 @@
 name: Release
 
-# Stages @swmansion/detour-cli on npm once a version bump lands on main. A maintainer then approves it on npmjs.com,
-# and a manual run of this workflow marks the GitHub release as the latest one.
+# Publishes @swmansion/detour-cli to npm once a version bump lands on main, then tags it and creates the GitHub release.
 # The file name is part of the npm trusted publisher configuration, so renaming it breaks publishing.
 on:
   push:
@@ -19,17 +18,12 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.state.outputs.version }}
-      on-npm: ${{ steps.state.outputs.on-npm }}
-      stage: ${{ steps.state.outputs.stage }}
-      release: ${{ steps.state.outputs.release }}
-      promote: ${{ steps.state.outputs.promote }}
+      run: ${{ steps.state.outputs.run }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      # A staged version is invisible here: npm shows it only after the approval, and the workflow's OIDC token
-      # may stage but not list. The tag, pushed right after staging, is the record that a version was staged.
       - name: Compare package.json with npm, git tags and GitHub releases
         id: state
         env:
@@ -64,27 +58,26 @@ jobs:
             '[.[] | select(.tagName == $t)][0] | if . == null then "none" elif .isPrerelease then "prerelease" else "final" end' \
             <<< "$RELEASES")
 
-          STAGE=false
-          RELEASE=false
-          PROMOTE=false
-          if [ "$ON_NPM" = false ] && [ "$TAGGED" = false ]; then STAGE=true; fi
-          # Also true when an earlier run staged and tagged but failed to create the release.
-          if [ "$RELEASE_STATE" = none ] && { [ "$STAGE" = true ] || [ "$TAGGED" = true ]; }; then RELEASE=true; fi
-          if [ "$RELEASE_STATE" = prerelease ] && [ "$ON_NPM" = true ]; then PROMOTE=true; fi
+          echo "Version $VERSION: on npm=$ON_NPM, tagged=$TAGGED, GitHub release=$RELEASE_STATE"
 
+          # The tag is pushed only after a successful publish, so a tag without the version on npm is one
+          # that an earlier version of this workflow staged and nobody has approved yet.
+          if [ "$ON_NPM" = false ] && [ "$TAGGED" = true ]; then
+            echo "::error::v$VERSION is tagged but not on npm, so it is still staged. Approve or reject it on npmjs.com, then run this workflow again."
+            exit 1
+          fi
+
+          RUN=true
+          if [ "$ON_NPM" = true ] && [ "$TAGGED" = true ] && [ "$RELEASE_STATE" = final ]; then RUN=false; fi
           {
             echo "version=$VERSION"
-            echo "on-npm=$ON_NPM"
-            echo "stage=$STAGE"
-            echo "release=$RELEASE"
-            echo "promote=$PROMOTE"
+            echo "run=$RUN"
           } >> "$GITHUB_OUTPUT"
-          echo "Version $VERSION: on npm=$ON_NPM, tagged=$TAGGED, GitHub release=$RELEASE_STATE"
-          echo "Stage on npm=$STAGE, create GitHub release=$RELEASE, mark release as latest=$PROMOTE"
 
+  # Every step checks what is already done, so re-running a failed run only does what is still missing.
   publish:
     needs: check
-    if: needs.check.outputs.stage == 'true' || needs.check.outputs.release == 'true'
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # pushes the tag and creates the GitHub release
@@ -94,6 +87,7 @@ jobs:
       cancel-in-progress: false
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      PACKAGE: '@swmansion/detour-cli'
 
     steps:
       - name: Checkout
@@ -119,62 +113,52 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Require an npm with staged publishing
+      - name: Require an npm with trusted publishing
         run: |
           NPM_VERSION=$(npm --version)
-          if [ "$(printf '%s\n' 11.15.0 "$NPM_VERSION" | sort -V | head -n 1)" != "11.15.0" ]; then
-            echo "::error::npm $NPM_VERSION is too old. Staged publishing needs npm 11.15.0 or newer."
+          if [ "$(printf '%s\n' 11.5.1 "$NPM_VERSION" | sort -V | head -n 1)" != "11.5.1" ]; then
+            echo "::error::npm $NPM_VERSION is too old. Trusted publishing needs npm 11.5.1 or newer."
             exit 1
           fi
 
-      # Staging needs no token: npm exchanges the workflow's OIDC token. prepack builds dist.
-      # No --provenance, because npm cannot attest a build from a private repository.
-      - name: Stage on npm
-        if: needs.check.outputs.stage == 'true'
-        run: npm stage publish
-
-      # Its own step, straight after staging, so that a failure further down cannot make a re-run stage twice.
-      # Not before staging: a failed stage would leave a tag that blocks the retry.
-      - name: Push the tag
-        if: needs.check.outputs.stage == 'true'
+      # Needs no token: npm exchanges the workflow's OIDC token, and adds provenance because the repository is public.
+      # prepack builds dist. If the lookup fails for any reason other than a missing version, so does the publish.
+      - name: Publish on npm
         run: |
-          git tag "v$VERSION" "$GITHUB_SHA"
-          git push origin "refs/tags/v$VERSION"
-
-      # A prerelease until the version is approved on npm, so that "latest" never names a version nobody can install.
-      - name: Create GitHub release
-        if: needs.check.outputs.release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ON_NPM: ${{ needs.check.outputs.on-npm }}
-        run: |
-          PREVIOUS_TAG=$(git ls-remote --tags --sort=-v:refname origin 'refs/tags/v*' \
-            | awk '{print $2}' | grep -v '\^{}$' | sed 's#^refs/tags/##' | grep -vx "v$VERSION" | head -n 1 || true)
-
-          ARGS=(--verify-tag --title "$VERSION" --generate-notes)
-          # GitHub rejects a start tag that does not exist, so only pass one when there is an earlier release.
-          if [ -n "$PREVIOUS_TAG" ]; then ARGS+=(--notes-start-tag "$PREVIOUS_TAG"); fi
-          if [ "$ON_NPM" = false ]; then ARGS+=(--prerelease); fi
-
-          gh release create "v$VERSION" "${ARGS[@]}"
-
-          if [ "$ON_NPM" = false ]; then
-            {
-              echo "Staged $VERSION. Approve it at https://www.npmjs.com/package/@swmansion/detour-cli,"
-              echo "then run this workflow from main to mark the GitHub release as the latest one."
-            } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$(npm view "$PACKAGE@$VERSION" version 2> /dev/null)" ]; then
+            echo "$VERSION is already on npm."
+          else
+            npm publish
           fi
 
-  # npm sends no signal when a staged version is approved, so this runs on the next start of the workflow.
-  promote:
-    needs: check
-    if: needs.check.outputs.promote == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # edits the GitHub release
-    steps:
-      - name: Mark the GitHub release as latest
+      # After the publish, so that a failed publish leaves no tag behind.
+      - name: Push the tag
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            echo "v$VERSION is already tagged."
+          else
+            git tag "v$VERSION" "$GITHUB_SHA"
+            git push origin "refs/tags/v$VERSION"
+          fi
+
+      # Also marks as latest a prerelease left by an earlier version of this workflow, once its version is on npm.
+      - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check.outputs.version }}
-        run: gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+        run: |
+          STATE=$(gh release view "v$VERSION" --json isPrerelease --jq 'if .isPrerelease then "prerelease" else "final" end' 2> /dev/null || echo none)
+
+          if [ "$STATE" = none ]; then
+            PREVIOUS_TAG=$(git ls-remote --tags --sort=-v:refname origin 'refs/tags/v*' \
+              | awk '{print $2}' | grep -v '\^{}$' | sed 's#^refs/tags/##' | grep -vx "v$VERSION" | head -n 1 || true)
+
+            ARGS=(--verify-tag --title "$VERSION" --generate-notes)
+            # GitHub rejects a start tag that does not exist, so only pass one when there is an earlier release.
+            if [ -n "$PREVIOUS_TAG" ]; then ARGS+=(--notes-start-tag "$PREVIOUS_TAG"); fi
+
+            gh release create "v$VERSION" "${ARGS[@]}"
+          elif [ "$STATE" = prerelease ]; then
+            gh release edit "v$VERSION" --prerelease=false --latest
+          else
+            echo "The GitHub release for v$VERSION already exists."
+          fi
