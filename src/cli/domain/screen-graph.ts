@@ -19,7 +19,7 @@ import {
   type AnchorWarning,
 } from "./anchor-pairing";
 import { isValidTriggerAnchorKey } from "./trigger-anchor";
-import type { VariantLetter } from "../../types/screen-map";
+import { APP_MAP_KEY, type VariantLetter } from "../../types/screen-map";
 import { PACKAGE_NAME } from "../../constants";
 import { defineCallName, unwrap } from "./registry";
 
@@ -99,11 +99,15 @@ export type ScreenTrigger = {
 
 /**
  * What a capture run is focused on: an experiment, placed by the files that reference its
- * declaration, or a flag, placed by its hook call sites.
+ * declaration, a flag, placed by its hook call sites, or the whole App, which has no focus.
  */
 export type CaptureTarget =
   | { kind: "experiment"; key: string; experiment: PlanExperiment }
-  | { kind: "flag"; key: string; sites: FlagSite[] };
+  | { kind: "flag"; key: string; sites: FlagSite[] }
+  | { kind: "app"; key: typeof APP_MAP_KEY };
+
+/** The target of `capture --app`. */
+export const APP_TARGET: CaptureTarget = { kind: "app", key: APP_MAP_KEY };
 
 type ScreenPlanExperiment = {
   key: string;
@@ -121,14 +125,16 @@ export type ScreenPlanScreen = {
   route: RouteId;
   title: string;
   sourceFile: string;
+  /** In a plan of the whole App, `focus` is a screen that hosts any experiment or flag. */
   role: "focus" | "neighbour";
   experiments: ScreenPlanExperiment[];
   triggers: ScreenTrigger[];
 };
 
 export type ScreenPlan = {
+  /** `APP_MAP_KEY` for a plan of the whole App. */
   experimentKey: string;
-  targetKind: "experiment" | "flag";
+  targetKind: CaptureTarget["kind"];
   screens: ScreenPlanScreen[];
   edges: ScreenEdge[];
   unresolvedParams: Array<{ route: RouteId; params: string[] }>;
@@ -174,15 +180,15 @@ function titleForRoute(route: RouteId): string {
 }
 
 /**
- * Expo Router file conventions: `index` collapses to its directory, `(group)` segments are
- * organisational only, and `+`-prefixed files are framework hooks, not screens.
+ * Expo Router file conventions: `index` collapses to its directory, `(group)` segments are organisational
+ * only, and `+`-prefixed files and `+api` routes are framework hooks and endpoints, not screens.
  */
 export function routeIdForFile(relativeFromApp: string): RouteId | null {
   const parsed = path.posix.parse(relativeFromApp);
   const baseName = stripPlatformSuffix(parsed.name);
 
   if (baseName.startsWith("_")) return null;
-  if (baseName.startsWith("+")) return null;
+  if (baseName.startsWith("+") || baseName.endsWith("+api")) return null;
   if (VARIANT_FILE_PATTERN.test(`${baseName}.tsx`)) return null;
 
   const dirSegments = parsed.dir
@@ -893,8 +899,8 @@ function reachableFiles(project: Project, entry: string, maxDepth = IMPORT_DEPTH
 }
 
 /**
- * Flags reachable from a screen are listed so capture can pin them: an unpinned flag shows whatever
- * the device's bucket resolves to. A flag never gets an automatic exposure trigger.
+ * Flags on a screen are listed so capture can pin them: unpinned, a flag shows the device's bucket.
+ * A flag gets no automatic exposure trigger. A plan of the whole App holds every route and trigger.
  */
 export function buildScreenPlan(options: {
   /** The config's program. */
@@ -934,7 +940,9 @@ export function buildScreenPlan(options: {
   const focusFiles: Set<string> =
     target.kind === "experiment"
       ? new Set(target.experiment.files.map(abs))
-      : new Set(target.sites.map((site) => abs(site.file)));
+      : target.kind === "flag"
+        ? new Set(target.sites.map((site) => abs(site.file)))
+        : new Set();
   const variantFiles = new Map<string, PlanExperiment>();
   for (const item of experiments) {
     for (const file of Object.values(item.paths)) variantFiles.set(abs(file), item);
@@ -969,7 +977,7 @@ export function buildScreenPlan(options: {
     }
   }
 
-  const included = new Set<RouteId>(focusRoutes);
+  const included = new Set<RouteId>(target.kind === "app" ? routeIds : focusRoutes);
   let frontier = [...focusRoutes];
   for (let hop = 0; hop < hops; hop += 1) {
     const next: RouteId[] = [];
@@ -1068,7 +1076,7 @@ export function buildScreenPlan(options: {
         route: route.route,
         title: route.title,
         sourceFile: route.sourceFile,
-        role: focusRoutes.has(route.route) ? "focus" : "neighbour",
+        role: (target.kind === "app" ? mounted.size > 0 : focusRoutes.has(route.route)) ? "focus" : "neighbour",
         experiments: [...mounted.values()].sort((a, b) => a.key.localeCompare(b.key)),
         triggers: focusTriggers,
       };
@@ -1095,6 +1103,7 @@ export function buildScreenPlan(options: {
  * cannot box. A target with no declared metrics keeps every metric no other experiment declares.
  */
 function belongsToTarget(target: CaptureTarget, experiments: PlanExperiment[]): (trigger: ScreenTrigger) => boolean {
+  if (target.kind === "app") return () => true;
   const focusMetrics = new Set(target.kind === "experiment" ? target.experiment.metrics : []);
   const otherMetrics = new Set(experiments.filter((item) => item.key !== target.key).flatMap((item) => item.metrics));
   return (trigger) => {

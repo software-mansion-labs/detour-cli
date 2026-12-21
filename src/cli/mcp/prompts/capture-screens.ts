@@ -37,6 +37,12 @@ ${cliInvocation(cli)}
 
 Either way, get the plan right first so the run works on the first try. Never report screens as captured or published unless a tool or command result said so.
 
+### The whole App
+\`${cli} capture --app\` photographs every route once instead of one key's screens, for the application map on the dashboard home. Pass \`app: true\` in place of the key to \`plan_screen_capture\`, \`capture_screens\`, \`publish_screen_map\` and \`get_experiment_screens\`. It differs from a key's capture in three ways:
+- Each screen gets one screenshot, with every experiment forced to \`A\` and every flag to its declared default. Variants come from each key's own capture, which the dashboard lays over this map.
+- It publishes what it reached. A screen it could not reach (a dynamic route with no value, a sign-in wall, a route that only redirects) is on the map without a screenshot and is listed under "Left out"; the run still exits zero unless no screen was captured. So you may run it with \`--yes\` when the plan has dynamic routes, and those screens are left out.
+- It needs no experiment or flag in the registry, and takes neither a key nor \`--no-neighbours\`.
+
 ### Requirements, all of which the plan will check for you
 - **Expo Router only.** Screens are enumerated from route files and reached by deep link. A React Navigation / \`AppRegistry\` app has no routes to enumerate and cannot be captured.
 - A **booted** simulator or emulator running a **development build** of the app, with Metro. A release build ignores the deep link that forces a variant; the CLI checks for a development build before it shoots.

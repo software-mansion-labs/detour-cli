@@ -28,7 +28,7 @@ import {
 } from "../domain/staged-screens";
 import { publishScreenMap } from "../../mcp/publish";
 import { DEV_DATA_CONFIRMED } from "./prompts/shared";
-import type { ScreenMap } from "../../types/screen-map";
+import { APP_MAP_KEY, type ScreenMap } from "../../types/screen-map";
 
 /** What a server is bound to: the config from `detour mcp --config`, or none. */
 export type McpBinding = {
@@ -291,6 +291,8 @@ export function handleMockExperiment(config: ProjectConfig, input: MockExperimen
 
 type ScreenCaptureInput = {
   experimentKey?: string;
+  /** Every screen of the App instead of one key's; the command gets `--app`. */
+  app?: boolean;
   platform?: Platform;
   scheme?: string;
   routeParams?: Record<string, Record<string, string>>;
@@ -314,6 +316,7 @@ function surveyCapture(
     probeDevice: false,
     planOnly,
     ...(input.experimentKey ? { experimentKey: input.experimentKey } : {}),
+    ...(input.app ? { app: true } : {}),
     ...(input.platform ? { platform: input.platform } : {}),
     ...(input.scheme ? { scheme: input.scheme } : {}),
     ...(input.routeParams ? { routeParams: input.routeParams } : {}),
@@ -321,12 +324,18 @@ function surveyCapture(
   });
 }
 
+/** How a capture tool's result names what it is about. */
+function captureSubject(input: ScreenCaptureInput): { app: true } | { experimentKey?: string } {
+  if (input.app) return { app: true };
+  return input.experimentKey ? { experimentKey: input.experimentKey } : {};
+}
+
 export async function handlePlanScreenCapture(config: ProjectConfig, input: ScreenCaptureInput): Promise<unknown> {
   const assessment = await surveyCapture(config, input, true);
   return {
     ok: assessment.ok,
     command: "plan_screen_capture",
-    ...(input.experimentKey ? { experimentKey: input.experimentKey } : {}),
+    ...captureSubject(input),
     targetKind: assessment.targetKind,
     appDir: assessment.appDir,
     knownKeys: assessment.knownKeys,
@@ -342,11 +351,14 @@ export async function handlePlanScreenCapture(config: ProjectConfig, input: Scre
 }
 
 /**
- * Who runs the CLI command. The CLI takes a dynamic route's values only at its prompts, which a run
- * with `--yes` skips, so a plan with one goes to the developer's terminal.
+ * Who runs the CLI command. The CLI takes a dynamic route's values only at its prompts, which a run with
+ * `--yes` skips: a key's plan with one goes to the developer's terminal, the whole App's leaves it out.
  */
 function captureInstruction(assessment: CaptureAssessment): string {
   const dynamic = assessment.screens.filter((screen) => screen.params.length > 0).map((screen) => screen.route);
+  if (assessment.ok && assessment.targetKind === "app" && dynamic.length > 0) {
+    return `Screenshot capture runs locally against a booted simulator or emulator. Run \`${assessment.command} --yes\` yourself when your shell is on the machine with that device and ${DEV_DATA_CONFIRMED}: it publishes the map without a screenshot for ${dynamic.join(", ")}, whose values the CLI asks for only at its prompts. To include them, give \`${assessment.command}\` to the developer for their terminal, with those values.`;
+  }
   const handOver = `give \`${assessment.command}\` to the developer for their terminal, with the values for ${dynamic.join(", ")}: the CLI asks for them at its prompts, and a run that cannot ask leaves those screens without a screenshot.`;
   if (!assessment.ok) {
     return dynamic.length > 0
@@ -367,7 +379,7 @@ export async function handleCaptureScreens(config: ProjectConfig, input: ScreenC
   return {
     ok: assessment.ok,
     command: "capture_screens",
-    ...(input.experimentKey ? { experimentKey: input.experimentKey } : {}),
+    ...captureSubject(input),
     targetKind: assessment.targetKind,
     platform: assessment.platform,
     scheme: assessment.scheme,
@@ -382,17 +394,20 @@ export async function handleCaptureScreens(config: ProjectConfig, input: ScreenC
 
 type PublishScreenMapInput = {
   experimentKey?: string;
+  /** Publish the staged map of the whole App. */
+  app?: boolean;
   map?: unknown;
 };
 
-function asScreenMap(value: unknown): ScreenMap {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    typeof (value as ScreenMap).experimentKey !== "string" ||
-    !(value as ScreenMap).experimentKey
-  ) {
-    throw new Error("Invalid screen map: missing experimentKey");
+/** An inline map's empty `experimentKey` is the whole App's only when the caller said `app`. */
+function asScreenMap(value: unknown, app: boolean): ScreenMap {
+  const key = value && typeof value === "object" ? (value as ScreenMap).experimentKey : undefined;
+  if (typeof key !== "string" || (key === APP_MAP_KEY) !== app) {
+    throw new Error(
+      app
+        ? `Invalid screen map: with app, experimentKey must be "${APP_MAP_KEY}"`
+        : "Invalid screen map: missing experimentKey"
+    );
   }
   if (!Array.isArray((value as ScreenMap).screens)) {
     throw new Error("Invalid screen map: missing screens array");
@@ -408,11 +423,15 @@ export async function handlePublishScreenMap(
   config: ProjectConfig,
   input: PublishScreenMapInput
 ): Promise<Record<string, unknown>> {
-  if (!input.map && !input.experimentKey) {
-    throw new Error("Pass experimentKey (or an inline map) to publish_screen_map.");
+  const app = Boolean(input.app);
+  if (app && input.experimentKey) {
+    throw new Error("Pass either experimentKey or app to publish_screen_map, not both.");
+  }
+  if (!input.map && !input.experimentKey && !app) {
+    throw new Error("Pass experimentKey, app (or an inline map) to publish_screen_map.");
   }
   const root = config.dir;
-  const map = input.map ? asScreenMap(input.map) : readStagedMap(root, input.experimentKey!);
+  const map = input.map ? asScreenMap(input.map, app) : readStagedMap(root, app ? APP_MAP_KEY : input.experimentKey!);
 
   const assets = loadStagedAssets(root, map);
   const missing = missingStagedAssets(root, map, assets);
@@ -421,7 +440,7 @@ export async function handlePublishScreenMap(
       `${missing.length} screenshot${missing.length === 1 ? "" : "s"} referenced by the ` +
         `screen map ${missing.length === 1 ? "is" : "are"} not staged locally:\n` +
         missing.map((file) => `  ${path.relative(root, file) || file}`).join("\n") +
-        `\nRe-run \`${resolveCliCommand(root)} capture ${map.experimentKey}\` to reshoot them, then publish again.`
+        `\nRe-run \`${resolveCliCommand(root)} capture ${app ? "--app" : map.experimentKey}\` to reshoot them, then publish again.`
     );
   }
 
@@ -431,7 +450,7 @@ export async function handlePublishScreenMap(
     ok: true,
     command: "publish_screen_map",
     status: "published",
-    experimentKey: map.experimentKey,
+    ...(app ? { app } : { experimentKey: map.experimentKey }),
     uploaded,
     skipped,
     ...(report

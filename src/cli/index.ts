@@ -586,13 +586,18 @@ const mainCommand = defineCommand({
       defineCommand({
         meta: {
           name: "capture",
-          description: "Screenshot the experiment's screens from a booted device",
+          description: "Screenshot an experiment's screens, or every screen with --app, from a booted device",
         },
         args: {
           yes: sharedFlags.yes,
           ci: sharedFlags.ci,
           json: sharedFlags.json,
           id: { type: "positional", description: "Experiment or flag key", required: false },
+          app: {
+            type: "boolean",
+            description: "Capture every screen of the app instead of one experiment's or flag's",
+            default: false,
+          },
           platform: { type: "string", description: "ios (default) or android" },
           device: {
             type: "string",
@@ -630,6 +635,7 @@ const mainCommand = defineCommand({
           const device = asString(args["device"]);
           const { status } = await runCaptureCommand(ui, commandConfig(), {
             ...(id ? { id } : {}),
+            app: asBool(args["app"]),
             ...(platform ? { platform } : {}),
             ...(scheme ? { scheme } : {}),
             ...(device ? { device } : {}),

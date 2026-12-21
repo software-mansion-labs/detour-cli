@@ -1,6 +1,7 @@
 import {
   experimentsApiUrl,
   dashboardHeaders,
+  screenMapUrl,
   type DashboardAuth,
 } from "../../dashboardApi";
 import { BASE_URL } from "../../config";
@@ -836,7 +837,10 @@ const SCREENS_STATUS_BY_CODE: Record<string, ExperimentScreensResult["status"]> 
   unknown_screen_map_version: "unknown_version",
 };
 
-/** The dashboard answers 404 for three cases; its error `code` tells them apart. */
+/**
+ * The dashboard answers 404 for three cases; its error `code` tells them apart.
+ * `APP_MAP_KEY` as the key reads the map of the whole App.
+ */
 export async function getExperimentScreens(
   key: string,
   auth?: DashboardAuth,
@@ -852,10 +856,7 @@ export async function getExperimentScreens(
       latest?: string;
       assetUrls?: Record<string, string>;
     }>(
-      await dashboardFetch(
-        `${experimentsApiUrl()}/experiments/${encodeURIComponent(key)}/screens${params}`,
-        { headers: dashboardHeaders(auth) }
-      )
+      await dashboardFetch(`${screenMapUrl(key)}${params}`, { headers: dashboardHeaders(auth) })
     );
     return {
       status: "found",
@@ -1044,6 +1045,14 @@ function dashboardRoot(auth?: DashboardAuth): Promise<string> {
     dashboardRoots.set(appId, root);
   }
   return root;
+}
+
+/** The dashboard home for this App, where the map of the whole App is shown. */
+export async function homePageUrl(auth?: DashboardAuth): Promise<string> {
+  const url = new URL(await dashboardRoot(auth));
+  const appId = dashboardHeaders(auth)["X-App-ID"];
+  if (appId) url.searchParams.set("app", appId);
+  return url.toString();
 }
 
 export async function experimentsPageUrl(auth?: DashboardAuth): Promise<string> {

@@ -1,6 +1,7 @@
 import type { ScreenPlan, ScreenPlanScreen } from "../cli/domain/screen-graph";
 import type { VariantLetter } from "../types/screen-map";
 import {
+  APP_MAP_KEY,
   SCREEN_MAP_VERSION,
   type Rect,
   type ScreenMap,
@@ -136,6 +137,16 @@ export function looksLikeAuthWall(elements: UiElement[]): boolean {
   return elements.some((element) =>
     AUTH_PATTERN.test(`${element.label ?? ""} ${element.text ?? ""}`)
   );
+}
+
+const SIGN_IN_SEGMENT = /^(log-?in|sign-?in|sign-?up|register|auth)$/i;
+
+/** A route named for sign-in, by its path or its `(group)`, shows a sign-in screen by design, not a wall. */
+export function isSignInRoute(screen: Pick<ScreenPlanScreen, "sourceFile">): boolean {
+  return screen.sourceFile
+    .replace(/\.[a-z]+$/i, "")
+    .split("/")
+    .some((segment) => SIGN_IN_SEGMENT.test(segment.replace(/^\(|\)$/g, "")));
 }
 
 /** Shoot once two consecutive frames are identical. */
@@ -293,6 +304,16 @@ function pinnedFor(screen: ScreenPlanScreen, experimentKey: string): Record<stri
   return pinned;
 }
 
+/** What a shot's deep link forces: the pins and, except in a plan of the whole App, the focused variant. */
+export function forcedVariants(
+  screen: ScreenPlanScreen,
+  experimentKey: string,
+  variant: VariantLetter
+): Record<string, VariantLetter> {
+  const pinned = pinnedFor(screen, experimentKey);
+  return experimentKey === APP_MAP_KEY ? pinned : { ...pinned, [experimentKey]: variant };
+}
+
 /**
  * The map carries each trigger's `variant`, which the board needs per shot, but never the plan-only
  * `defaultVariant`. Only a screen's first variant treats an unchanged screen as a failed navigation.
@@ -426,7 +447,7 @@ export async function runCapture(options: CaptureOptions): Promise<CaptureResult
             scheme,
             route: screen.route,
             ...(params ? { params } : {}),
-            force: { ...pinned, [plan.experimentKey]: variant },
+            force: forcedVariants(screen, plan.experimentKey, variant),
           });
 
           let blocker: CaptureBlocker | null = null;
@@ -449,7 +470,7 @@ export async function runCapture(options: CaptureOptions): Promise<CaptureResult
                 reason: "unreachable",
                 message: `${screen.route} did not return a usable screenshot.`,
               };
-            } else if (looksLikeAuthWall(result.elements)) {
+            } else if (!isSignInRoute(screen) && looksLikeAuthWall(result.elements)) {
               blocker = {
                 route: screen.route,
                 reason: "auth",
@@ -586,6 +607,13 @@ export async function runCapture(options: CaptureOptions): Promise<CaptureResult
 
 /** The server refuses a Screen Map with more screenshots than this (detour-website `MAX_ASSETS_PER_MAP`). */
 export const MAX_SHOTS_PER_MAP = 60;
+
+/** Proposed limit for a map of the whole App; detour-website has none yet. Change both together. */
+export const MAX_SHOTS_PER_APP_MAP = 200;
+
+export function maxShotsFor(plan: ScreenPlan): number {
+  return plan.targetKind === "app" ? MAX_SHOTS_PER_APP_MAP : MAX_SHOTS_PER_MAP;
+}
 
 /** How many screenshots a run of `plan` takes at most: identical shots share one upload. */
 export function plannedShotCount(plan: ScreenPlan): number {

@@ -4,6 +4,12 @@ export type VariantLetter = string;
 export const SCREEN_MAP_VERSION = 1;
 
 /**
+ * The `experimentKey` of a map of the whole App; no Experiment key is empty. Proposed contract with
+ * detour-website's app map endpoint (`/api/experiments/screens`); change both together.
+ */
+export const APP_MAP_KEY = "";
+
+/**
  * Normalised to 0..1 of the shot. `via` says how the element was found: `testId` is exact, `text` is
  * a guess. Optional and additive, so `SCREEN_MAP_VERSION` stays 1; a box without it is drawn as exact.
  */

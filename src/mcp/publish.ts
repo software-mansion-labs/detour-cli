@@ -1,5 +1,5 @@
 import type { ScreenMap } from "../types/screen-map";
-import { experimentsApiUrl, dashboardHeaders, type DashboardAuth } from "../dashboardApi";
+import { experimentsApiUrl, dashboardHeaders, screenMapUrl, type DashboardAuth } from "../dashboardApi";
 import { DashboardHttpError, dashboardFetch, readJson, withTermsLink } from "../cli/domain/dashboard";
 
 /**
@@ -52,14 +52,11 @@ async function putAsset(
 
 async function postMap(map: ScreenMap, auth?: DashboardAuth): Promise<void> {
   await readJson(
-    await dashboardFetch(
-      `${experimentsApiUrl()}/experiments/${encodeURIComponent(map.experimentKey)}/screens`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
-        body: JSON.stringify(map),
-      }
-    )
+    await dashboardFetch(screenMapUrl(map.experimentKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...dashboardHeaders(auth) },
+      body: JSON.stringify(map),
+    })
   );
 }
 

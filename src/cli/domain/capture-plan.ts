@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import type { DashboardAuth } from "../../dashboardApi";
-import { buildCaptureUrl, MAX_SHOTS_PER_MAP, plannedShotCount } from "../../mcp/capture";
+import { buildCaptureUrl, forcedVariants, maxShotsFor, plannedShotCount } from "../../mcp/capture";
 import {
   metroPorts,
   readMetroStatus,
@@ -30,6 +30,7 @@ import { readRegistry } from "./registry";
 import { resolveCliCommand } from "./resolve-cli";
 import { componentBase, experimentFileErrors, variantFilesOf } from "./experiment-file";
 import {
+  APP_TARGET,
   buildScreenPlan,
   canonicalPath,
   enumerateRoutes,
@@ -100,7 +101,7 @@ export type CaptureAssessment = {
   /** The Expo Router app directory, relative to the config. */
   appDir: string | null;
   target: CaptureTarget | null;
-  targetKind: "experiment" | "flag" | null;
+  targetKind: CaptureTarget["kind"] | null;
   knownKeys: { experiments: string[]; flags: string[] };
   platform: Platform;
   scheme: string | null;
@@ -120,6 +121,8 @@ export type CaptureAssessment = {
 type AssessCaptureOptions = {
   config: ProjectConfig;
   experimentKey?: string;
+  /** Plan every screen of the App (`--app`) instead of one key's; `experimentKey` and `hops` are ignored. */
+  app?: boolean;
   platform?: Platform;
   scheme?: string;
   routeParams?: Record<string, Record<string, string>>;
@@ -308,7 +311,7 @@ function termsCheckFailure(error: unknown): string {
 export async function assessCapture(options: AssessCaptureOptions): Promise<CaptureAssessment> {
   const {
     config,
-    experimentKey,
+    app = false,
     platform = "ios",
     routeParams: suppliedParams = {},
     auth = {},
@@ -318,6 +321,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     fetchTermsImpl = fetchTermsStatus,
     listExperimentsImpl = listExperiments,
   } = options;
+  const experimentKey = app ? undefined : options.experimentKey;
   const projectRoot = config.dir;
   const cli = resolveCliCommand(projectRoot);
 
@@ -419,7 +423,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
       fix: `Check "registry" and "tsconfig" in ${config.path}.`,
     });
   }
-  if (experiments.length === 0 && flagSites.length === 0 && !blockers.some((b) => b.id === "registry-invalid")) {
+  if (!app && experiments.length === 0 && flagSites.length === 0 && !blockers.some((b) => b.id === "registry-invalid")) {
     add({
       id: "registry-empty",
       level: "warn",
@@ -449,7 +453,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     flags: [...new Set([...flagKeys, ...dashboardFlagKeys])].sort(),
   };
 
-  let target: CaptureTarget | null = null;
+  let target: CaptureTarget | null = app ? APP_TARGET : null;
   if (experimentKey !== undefined) {
     const experiment = experiments.find((item) => item.key === experimentKey);
     const sites = flagSites.filter((site) => site.flagKey === experimentKey);
@@ -491,7 +495,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
       experiments,
       target,
       flagSites,
-      ...(hops !== undefined ? { hops } : {}),
+      ...(hops !== undefined && target.kind !== "app" ? { hops } : {}),
     });
 
     for (const warning of plan.anchorWarnings ?? []) {
@@ -505,7 +509,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
       });
     }
 
-    if (!plan.screens.some((screen) => screen.role === "focus")) {
+    if (target.kind !== "app" && !plan.screens.some((screen) => screen.role === "focus")) {
       add({
         id: "no-focus-screen",
         level: "error",
@@ -592,7 +596,12 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
               scheme,
               route: screen.route,
               params: resolved,
-              force: target ? { [target.key]: "A" as VariantLetter } : {},
+              force:
+                target?.kind === "app"
+                  ? forcedVariants(screen, target.key, "A")
+                  : target
+                    ? { [target.key]: "A" as VariantLetter }
+                    : {},
             }),
     };
   });
@@ -611,15 +620,18 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
   }
 
   const shotCount = plan ? plannedShotCount(plan) : 0;
-  if (shotCount > MAX_SHOTS_PER_MAP) {
+  const maxShots = plan ? maxShotsFor(plan) : 0;
+  if (plan && shotCount > maxShots) {
     add({
       id: "too-many-shots",
       level: "error",
-      message: `The plan takes ${shotCount} screenshots, and a Screen Map holds at most ${MAX_SHOTS_PER_MAP}, so the dashboard would refuse it after the upload.`,
+      message: `The plan takes ${shotCount} screenshots, and a Screen Map holds at most ${maxShots}, so the dashboard would refuse it after the upload.`,
       fix:
-        hops === 0
-          ? "The screens under test alone take too many: split the experiment so each one covers fewer screens."
-          : "Add --no-neighbours to capture only the screens under test.",
+        plan.targetKind === "app"
+          ? `Capture the screens that matter with \`${cli} capture <Key>\` instead: a map of the whole App holds one screenshot per route.`
+          : hops === 0
+            ? "The screens under test alone take too many: split the experiment so each one covers fewer screens."
+            : "Add --no-neighbours to capture only the screens under test.",
     });
   }
 
@@ -642,10 +654,10 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     screens,
     blockers,
     command: target
-      ? `${cli} capture ${target.key}` +
+      ? `${cli} capture ${target.kind === "app" ? "--app" : target.key}` +
         (platform === "android" ? " --platform android" : "") +
         (options.scheme ? ` --scheme ${options.scheme}` : "") +
-        (hops === 0 ? " --no-neighbours" : "")
+        (hops === 0 && target.kind !== "app" ? " --no-neighbours" : "")
       : null,
   };
 }

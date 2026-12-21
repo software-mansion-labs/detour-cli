@@ -22,7 +22,7 @@ import {
   type Platform,
 } from "../../mcp/device";
 import { publishScreenMap } from "../../mcp/publish";
-import { experimentPageUrl } from "../domain/dashboard";
+import { experimentPageUrl, homePageUrl } from "../domain/dashboard";
 import { stageAssets, writeStagedMap, writeStagedReport } from "../domain/staged-screens";
 import type { CliUI } from "../ui/contract";
 import { pickKey } from "../ui/pick-key";
@@ -38,6 +38,7 @@ const NO_REAL_DATA_CONFIRMATION =
 
 /** What capture is about to do, before it does it. */
 function formatPlan(assessment: CaptureAssessment, neighbours: boolean): string {
+  const app = assessment.targetKind === "app";
   const lines: string[] = [];
   for (const screen of assessment.screens) {
     const marker = screen.role === "focus" ? "*" : " ";
@@ -56,13 +57,20 @@ function formatPlan(assessment: CaptureAssessment, neighbours: boolean): string 
     }
 
     const variants = screen.experiments
-      .map((e) => `${e.key} [${e.variants.join("/")}]`)
+      .map((e) => (app ? `${e.key}${e.kind === "flag" ? " (flag)" : ""}` : `${e.key} [${e.variants.join("/")}]`))
       .join(", ");
-    if (variants) lines.push(`    variants ${variants}`);
+    if (variants) lines.push(`    ${app ? "hosts" : "variants"} ${variants}`);
     if (screen.triggerCount > 0) {
       lines.push(`    ${screen.triggerCount} trigger${screen.triggerCount === 1 ? "" : "s"}`);
     }
     lines.push("");
+  }
+
+  if (app) {
+    lines.push(
+      "* = screen an experiment or flag changes. Each screen gets one screenshot, with every experiment at A and every flag at its default."
+    );
+    return lines.join("\n");
   }
 
   const count = assessment.screens.filter((screen) => screen.role === "neighbour").length;
@@ -165,6 +173,8 @@ export type CaptureStatus = "planned" | "blocked" | "cancelled" | "incomplete" |
 
 export type CaptureOptions = {
   id?: string;
+  /** Every screen of the App (`--app`) instead of one key's. */
+  app?: boolean;
   platform?: string;
   scheme?: string;
   publish?: boolean;
@@ -186,7 +196,7 @@ export type CaptureSeams = {
 
 /**
  * `planOnly` prints the plan without touching a device. The driver is resolved once, when nothing else
- * blocks, and named before the plan. An incomplete capture is never published.
+ * blocks. An incomplete capture of a key is never published; one of the whole App is, less what it missed.
  */
 export async function runCaptureCommand(
   ui: CliUI,
@@ -194,6 +204,13 @@ export async function runCaptureCommand(
   opts: CaptureOptions,
   seams: CaptureSeams = {}
 ): Promise<{ status: CaptureStatus }> {
+  const app = Boolean(opts.app);
+  if (app && opts.id) {
+    throw new Error(`--app captures every screen of the app, so it takes no key. Drop --app to capture ${opts.id} only.`);
+  }
+  if (app && opts.neighbours === false) {
+    throw new Error("--no-neighbours limits a capture to one key's screens; --app captures every screen.");
+  }
   const config = authFor(projectConfig);
   const projectRoot = projectConfig.dir;
   const json = createJsonEmitter(Boolean(opts.json), ui);
@@ -203,30 +220,7 @@ export async function runCaptureCommand(
 
   const platform = (opts.platform === "android" ? "android" : "ios") as Platform;
 
-  const survey = await assessCapture({
-    config: projectConfig,
-    platform,
-    auth: config,
-    ...(opts.scheme ? { scheme: opts.scheme } : {}),
-    probeDevice: false,
-    planOnly: true,
-  });
-
-  const selectable = [
-    ...survey.knownKeys.experiments.map((key) => ({ label: key, value: key })),
-    ...survey.knownKeys.flags.map((key) => ({ label: `${key} (flag)`, value: key })),
-  ];
-
-  const experimentKey =
-    opts.id ??
-    (selectable.length === 0
-      ? undefined
-      : await pickKey(ui, {
-          command: "capture",
-          canAsk,
-          question: "Capture screens for which experiment or flag?",
-          options: selectable,
-        }));
+  const experimentKey = app ? undefined : (opts.id ?? (await askForKey(ui, projectConfig, platform, opts.scheme, canAsk)));
 
   let choice: DriverChoice | null = null;
   const chooseDriver = async () => {
@@ -250,6 +244,7 @@ export async function runCaptureCommand(
     config: projectConfig,
     platform,
     ...(experimentKey ? { experimentKey } : {}),
+    ...(app ? { app } : {}),
     auth: config,
     ...(opts.scheme ? { scheme: opts.scheme } : {}),
     ...(neighbours ? {} : { hops: 0 }),
@@ -276,6 +271,7 @@ export async function runCaptureCommand(
       ok: false,
       command: "capture",
       ...(experimentKey ? { experimentKey } : {}),
+      ...(app ? { app } : {}),
       ...(driverReport ? { driver: driverReport } : {}),
       blockers: assessment.blockers,
     });
@@ -291,9 +287,10 @@ export async function runCaptureCommand(
 
   const plan = assessment.plan;
   const targetKey = assessment.target.key;
+  const subject = app ? { app } : { experimentKey: targetKey };
 
   if (!json.enabled) {
-    ui.note(formatPlan(assessment, neighbours), `Screen plan for ${targetKey}`);
+    ui.note(formatPlan(assessment, neighbours), `Screen plan for ${app ? "the whole app" : targetKey}`);
     if (assessment.blockers.length > 0) {
       ui.note(formatIssues(assessment.blockers), "Warnings");
     }
@@ -304,7 +301,7 @@ export async function runCaptureCommand(
       ok: true,
       command: "capture",
       planOnly: true,
-      experimentKey: targetKey,
+      ...subject,
       targetKind: assessment.targetKind,
       scheme: assessment.scheme,
       routes: assessment.routes,
@@ -385,18 +382,21 @@ export async function runCaptureCommand(
     unlocated: result.unlocated,
   });
 
+  const total = result.map.screens.length;
+  const captured = capturedScreens(result.map.screens);
+  const publishable = app ? captured > 0 : result.complete;
+
   let published: { uploaded: number; skipped: number } | null = null;
-  if (result.complete && opts.publish !== false) {
+  if (publishable && opts.publish !== false) {
     published = await publishScreenMap(result.map, result.assets, config);
   }
 
-  const captured = capturedScreens(result.map.screens);
   json.emit({
-    ok: result.complete,
+    ok: publishable,
     command: "capture",
-    experimentKey: targetKey,
+    ...subject,
     ...(driverReport ? { driver: driverReport } : {}),
-    screens: result.map.screens.length,
+    screens: total,
     capturedScreens: captured,
     shots: result.assets.size,
     blockers: result.blockers,
@@ -409,31 +409,67 @@ export async function runCaptureCommand(
     if (result.warnings.length > 0 || result.unlocated.length > 0) {
       ui.note(formatCaptureWarnings(result.warnings, result.unlocated), "Capture warnings");
     }
-    if (!result.complete) {
-      const lines = result.blockers.map((blocker) => `${blocker.route} — ${blocker.message}`);
-      const missing = result.map.screens
-        .filter((screen) => screen.shots.length === 0)
-        .map((screen) => screen.route);
-      ui.note(
-        [
-          ...lines,
-          ...(missing.length > 0 ? [`No screenshot for: ${missing.join(", ")}`] : []),
-          "",
-          "Nothing was uploaded. Fix the above and run the command again.",
-        ].join("\n"),
-        "Capture incomplete"
-      );
-      ui.outro(`Captured ${captured} of ${result.map.screens.length} screens.`);
-    } else if (published === null) {
-      ui.outro(
-        `Captured ${result.map.screens.length} screens to ${EXPERIMENTS_DIR}/screens. Nothing was uploaded (--no-publish).`
-      );
+    const missed = [
+      ...result.blockers.map((blocker) => `${blocker.route} — ${blocker.message}`),
+      ...missingShots(result.map.screens),
+    ];
+    const count = captured === total ? `${total}` : `${captured} of ${total}`;
+    if (!publishable) {
+      ui.note([...missed, "", "Nothing was uploaded. Fix the above and run the command again."].join("\n"), "Capture incomplete");
+      ui.outro(`Captured ${captured} of ${total} screens.`);
     } else {
-      ui.outro(
-        `Published ${result.map.screens.length} screens (${published.uploaded} new images). ${await experimentPageUrl(targetKey, config, { kind: assessment.target.kind })}`
-      );
+      if (missed.length > 0) {
+        ui.note(
+          [...missed, "", "These screens are on the map without a screenshot. Run the command again to add them."].join("\n"),
+          "Left out"
+        );
+      }
+      if (published === null) {
+        ui.outro(`Captured ${count} screens to ${EXPERIMENTS_DIR}/screens. Nothing was uploaded (--no-publish).`);
+      } else {
+        const page =
+          assessment.target.kind === "app"
+            ? await homePageUrl(config)
+            : await experimentPageUrl(targetKey, config, { kind: assessment.target.kind });
+        ui.outro(`Published ${count} screens (${published.uploaded} new images). ${page}`);
+      }
     }
   }
-  if (!result.complete) return { status: "incomplete" };
+  if (!publishable) return { status: "incomplete" };
   return { status: published === null ? "staged" : "published" };
+}
+
+function missingShots(screens: Array<{ route: string; shots: unknown[] }>): string[] {
+  const missing = screens.filter((screen) => screen.shots.length === 0).map((screen) => screen.route);
+  return missing.length > 0 ? [`No screenshot for: ${missing.join(", ")}`] : [];
+}
+
+/** The key to capture, picked from the registry's and the dashboard's; undefined when there is none. */
+async function askForKey(
+  ui: CliUI,
+  projectConfig: ProjectConfig,
+  platform: Platform,
+  scheme: string | undefined,
+  canAsk: boolean
+): Promise<string | undefined> {
+  const survey = await assessCapture({
+    config: projectConfig,
+    platform,
+    auth: authFor(projectConfig),
+    ...(scheme ? { scheme } : {}),
+    probeDevice: false,
+    planOnly: true,
+  });
+
+  const selectable = [
+    ...survey.knownKeys.experiments.map((key) => ({ label: key, value: key })),
+    ...survey.knownKeys.flags.map((key) => ({ label: `${key} (flag)`, value: key })),
+  ];
+  if (selectable.length === 0) return undefined;
+  return pickKey(ui, {
+    command: "capture",
+    canAsk,
+    question: "Capture screens for which experiment or flag?",
+    options: selectable,
+  });
 }
