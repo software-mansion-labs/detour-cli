@@ -19,7 +19,8 @@ import {
   type AnchorWarning,
 } from "./anchor-pairing";
 import { isValidTriggerAnchorKey } from "./trigger-anchor";
-import type { VariantLetter } from "../../types/screen-map";
+import type { Platform } from "../../mcp/device";
+import { APP_MAP_KEY, type VariantLetter } from "../../types/screen-map";
 import { PACKAGE_NAME } from "../../constants";
 import { defineCallName, unwrap } from "./registry";
 
@@ -99,11 +100,15 @@ export type ScreenTrigger = {
 
 /**
  * What a capture run is focused on: an experiment, placed by the files that reference its
- * declaration, or a flag, placed by its hook call sites.
+ * declaration, a flag, placed by its hook call sites, or the whole App, which has no focus.
  */
 export type CaptureTarget =
   | { kind: "experiment"; key: string; experiment: PlanExperiment }
-  | { kind: "flag"; key: string; sites: FlagSite[] };
+  | { kind: "flag"; key: string; sites: FlagSite[] }
+  | { kind: "app"; key: typeof APP_MAP_KEY };
+
+/** The target of `capture --app`. */
+export const APP_TARGET: CaptureTarget = { kind: "app", key: APP_MAP_KEY };
 
 type ScreenPlanExperiment = {
   key: string;
@@ -121,14 +126,16 @@ export type ScreenPlanScreen = {
   route: RouteId;
   title: string;
   sourceFile: string;
+  /** In a plan of the whole App, `focus` is a screen that hosts any experiment or flag. */
   role: "focus" | "neighbour";
   experiments: ScreenPlanExperiment[];
   triggers: ScreenTrigger[];
 };
 
 export type ScreenPlan = {
+  /** `APP_MAP_KEY` for a plan of the whole App. */
   experimentKey: string;
-  targetKind: "experiment" | "flag";
+  targetKind: CaptureTarget["kind"];
   screens: ScreenPlanScreen[];
   edges: ScreenEdge[];
   unresolvedParams: Array<{ route: RouteId; params: string[] }>;
@@ -161,6 +168,18 @@ function stripPlatformSuffix(name: string): string {
   return name;
 }
 
+/**
+ * How Metro ranks `file` for a build of `platform`: 0 its own suffix, 1 `.native`, 2 none, and null for
+ * a file of another platform, which that build never bundles.
+ */
+function platformRank(file: string, platform: Platform): number | null {
+  const name = path.posix.parse(toPosix(file)).name;
+  const suffix = PLATFORM_SUFFIXES.find((candidate) => name.endsWith(candidate));
+  if (suffix === undefined) return 2;
+  if (suffix === `.${platform}`) return 0;
+  return suffix === ".native" ? 1 : null;
+}
+
 function titleForRoute(route: RouteId): string {
   if (route === "/") return "Home";
   const segments = route.split("/").filter(Boolean);
@@ -174,15 +193,15 @@ function titleForRoute(route: RouteId): string {
 }
 
 /**
- * Expo Router file conventions: `index` collapses to its directory, `(group)` segments are
- * organisational only, and `+`-prefixed files are framework hooks, not screens.
+ * Expo Router file conventions: `index` collapses to its directory, `(group)` segments are organisational
+ * only, and `+`-prefixed files and `+api` routes are framework hooks and endpoints, not screens.
  */
 export function routeIdForFile(relativeFromApp: string): RouteId | null {
   const parsed = path.posix.parse(relativeFromApp);
   const baseName = stripPlatformSuffix(parsed.name);
 
   if (baseName.startsWith("_")) return null;
-  if (baseName.startsWith("+")) return null;
+  if (baseName.startsWith("+") || baseName.endsWith("+api")) return null;
   if (VARIANT_FILE_PATTERN.test(`${baseName}.tsx`)) return null;
 
   const dirSegments = parsed.dir
@@ -229,17 +248,19 @@ export function routeFileGuidance(cli: string, relativeRouteFile: string, route:
 }
 
 /**
- * Every route in an Expo Router app directory, with its file relative to `root`. Platform files
- * collapse to one route: the first one sorted, which is the one with no suffix.
+ * Every route in an Expo Router app directory, with its file relative to `root`. Platform files collapse
+ * to one route: the file a `platform` build bundles, or without one the first sorted, which has no suffix.
  */
-export function enumerateRoutes(appDir: string | null, root: string): ScreenRoute[] {
+export function enumerateRoutes(appDir: string | null, root: string, platform?: Platform): ScreenRoute[] {
   if (appDir === null || !fs.existsSync(appDir)) return [];
+  const rank = (file: string): number => (platform ? (platformRank(file, platform) ?? Infinity) : 0);
   const files = (fs.readdirSync(appDir, { recursive: true }) as string[])
     .map(toPosix)
-    .filter((file) => ROUTE_FILE.test(file) && !file.endsWith(".d.ts") && !file.split("/").includes("node_modules"));
+    .filter((file) => ROUTE_FILE.test(file) && !file.endsWith(".d.ts") && !file.split("/").includes("node_modules"))
+    .filter((file) => rank(file) !== Infinity);
 
   const byRoute = new Map<RouteId, ScreenRoute>();
-  for (const file of files.sort()) {
+  for (const file of files.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))) {
     const route = routeIdForFile(file);
     if (route === null) continue;
     if (byRoute.has(route)) continue;
@@ -856,22 +877,35 @@ function isSdkImport(specifier: string | undefined): boolean {
   return specifier === PACKAGE_NAME || Boolean(specifier?.startsWith(`${PACKAGE_NAME}/`));
 }
 
-/** What a file imports and re-exports, as the program resolves it. `import type` renders nothing. */
-function importsOf(file: SourceFile): SourceFile[] {
+/**
+ * What a file imports and re-exports, as the program resolves it. `import type` renders nothing, and
+ * neither does a file suffixed for a platform other than `platform`.
+ */
+function importsOf(file: SourceFile, platform?: Platform): SourceFile[] {
   const targets: SourceFile[] = [];
   for (const declaration of [...file.getImportDeclarations(), ...file.getExportDeclarations()]) {
     if (declaration.isTypeOnly() || isSdkImport(declaration.getModuleSpecifierValue())) continue;
     const target = declaration.getModuleSpecifierSourceFile();
     if (target) targets.push(target);
   }
-  return targets.filter((target) => !target.isDeclarationFile() && !target.getFilePath().includes("/node_modules/"));
+  return targets.filter(
+    (target) =>
+      !target.isDeclarationFile() &&
+      !target.getFilePath().includes("/node_modules/") &&
+      (platform === undefined || platformRank(target.getFilePath(), platform) !== null)
+  );
 }
 
 /**
  * Every file a route pulls in, keyed by canonical path, through the program's import graph, which
  * resolves path aliases and workspace packages as the app's compiler does.
  */
-function reachableFiles(project: Project, entry: string, maxDepth = IMPORT_DEPTH): Map<string, SourceFile> {
+function reachableFiles(
+  project: Project,
+  entry: string,
+  platform?: Platform,
+  maxDepth = IMPORT_DEPTH
+): Map<string, SourceFile> {
   const first = project.getSourceFile(entry) ?? project.addSourceFileAtPathIfExists(entry);
   const seen = new Map<string, SourceFile>();
   if (!first) return seen;
@@ -880,7 +914,7 @@ function reachableFiles(project: Project, entry: string, maxDepth = IMPORT_DEPTH
   for (let depth = 0; depth < maxDepth && frontier.length > 0; depth += 1) {
     const next: SourceFile[] = [];
     for (const file of frontier) {
-      for (const target of importsOf(file)) {
+      for (const target of importsOf(file, platform)) {
         const key = canonicalPath(target.getFilePath());
         if (seen.has(key)) continue;
         seen.set(key, target);
@@ -893,8 +927,8 @@ function reachableFiles(project: Project, entry: string, maxDepth = IMPORT_DEPTH
 }
 
 /**
- * Flags reachable from a screen are listed so capture can pin them: an unpinned flag shows whatever
- * the device's bucket resolves to. A flag never gets an automatic exposure trigger.
+ * Flags on a screen are listed so capture can pin them: unpinned, a flag shows the device's bucket.
+ * A flag gets no automatic exposure trigger. A plan of the whole App holds every route and trigger.
  */
 export function buildScreenPlan(options: {
   /** The config's program. */
@@ -907,18 +941,20 @@ export function buildScreenPlan(options: {
   /** Every flag call site in the app, so co-located flags can be pinned. */
   flagSites?: FlagSite[];
   hops?: number;
+  /** The platform captured on: routes and files of another platform stay out of the plan. */
+  platform?: Platform;
 }): ScreenPlan {
-  const { project, appDir, experiments, target, flagSites = [], hops = 1 } = options;
+  const { project, appDir, experiments, target, flagSites = [], hops = 1, platform } = options;
   const experimentKey = target.key;
   const root = canonicalPath(options.root);
   const abs = (relative: string): string => canonicalPath(path.resolve(root, relative));
   const rel = (file: string): string => toPosix(path.relative(root, file));
-  const routes = enumerateRoutes(appDir ? canonicalPath(appDir) : null, root);
+  const routes = enumerateRoutes(appDir ? canonicalPath(appDir) : null, root, platform);
   const routeIds = routes.map((route) => route.route);
 
   const reachablePerRoute = new Map<RouteId, Map<string, SourceFile>>();
   for (const route of routes) {
-    reachablePerRoute.set(route.route, reachableFiles(project, abs(route.sourceFile)));
+    reachablePerRoute.set(route.route, reachableFiles(project, abs(route.sourceFile), platform));
   }
 
   const factsCache = new Map<string, FileFacts>();
@@ -934,7 +970,9 @@ export function buildScreenPlan(options: {
   const focusFiles: Set<string> =
     target.kind === "experiment"
       ? new Set(target.experiment.files.map(abs))
-      : new Set(target.sites.map((site) => abs(site.file)));
+      : target.kind === "flag"
+        ? new Set(target.sites.map((site) => abs(site.file)))
+        : new Set();
   const variantFiles = new Map<string, PlanExperiment>();
   for (const item of experiments) {
     for (const file of Object.values(item.paths)) variantFiles.set(abs(file), item);
@@ -969,7 +1007,7 @@ export function buildScreenPlan(options: {
     }
   }
 
-  const included = new Set<RouteId>(focusRoutes);
+  const included = new Set<RouteId>(target.kind === "app" ? routeIds : focusRoutes);
   let frontier = [...focusRoutes];
   for (let hop = 0; hop < hops; hop += 1) {
     const next: RouteId[] = [];
@@ -1068,7 +1106,7 @@ export function buildScreenPlan(options: {
         route: route.route,
         title: route.title,
         sourceFile: route.sourceFile,
-        role: focusRoutes.has(route.route) ? "focus" : "neighbour",
+        role: (target.kind === "app" ? mounted.size > 0 : focusRoutes.has(route.route)) ? "focus" : "neighbour",
         experiments: [...mounted.values()].sort((a, b) => a.key.localeCompare(b.key)),
         triggers: focusTriggers,
       };
@@ -1095,6 +1133,7 @@ export function buildScreenPlan(options: {
  * cannot box. A target with no declared metrics keeps every metric no other experiment declares.
  */
 function belongsToTarget(target: CaptureTarget, experiments: PlanExperiment[]): (trigger: ScreenTrigger) => boolean {
+  if (target.kind === "app") return () => true;
   const focusMetrics = new Set(target.kind === "experiment" ? target.experiment.metrics : []);
   const otherMetrics = new Set(experiments.filter((item) => item.key !== target.key).flatMap((item) => item.metrics));
   return (trigger) => {

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { EXPERIMENTS_DIR } from "../../config";
 import type { UnlocatedScreen } from "../../mcp/capture";
-import type { ScreenMap } from "../../types/screen-map";
+import { APP_MAP_KEY, type ScreenMap } from "../../types/screen-map";
 import { resolveCliCommand } from "./resolve-cli";
 
 /**
@@ -26,12 +26,17 @@ function ensureStagedScreensDir(projectRoot: string): string {
   return dir;
 }
 
+/** The whole App's files are `_app.*`: an Experiment key starts with a letter, so none can take the name. */
+function stagedName(experimentKey: string): string {
+  return experimentKey === APP_MAP_KEY ? "_app" : experimentKey;
+}
+
 function mapPath(projectRoot: string, experimentKey: string): string {
-  return path.join(stagedScreensDir(projectRoot), `${experimentKey}.map.json`);
+  return path.join(stagedScreensDir(projectRoot), `${stagedName(experimentKey)}.map.json`);
 }
 
 function reportPath(projectRoot: string, experimentKey: string): string {
-  return path.join(stagedScreensDir(projectRoot), `${experimentKey}.capture.json`);
+  return path.join(stagedScreensDir(projectRoot), `${stagedName(experimentKey)}.capture.json`);
 }
 
 function assetPath(projectRoot: string, hash: string): string {
@@ -69,8 +74,9 @@ export function writeStagedMap(projectRoot: string, map: ScreenMap): string {
 export function readStagedMap(projectRoot: string, experimentKey: string): ScreenMap {
   const file = mapPath(projectRoot, experimentKey);
   if (!fs.existsSync(file)) {
+    const target = experimentKey === APP_MAP_KEY ? { name: "the whole App", arg: "--app" } : { name: experimentKey, arg: experimentKey };
     throw new Error(
-      `Nothing captured for ${experimentKey} (no ${file}). Run \`${resolveCliCommand(projectRoot)} capture ${experimentKey}\` first.`
+      `Nothing captured for ${target.name} (no ${file}). Run \`${resolveCliCommand(projectRoot)} capture ${target.arg}\` first.`
     );
   }
   return JSON.parse(fs.readFileSync(file, "utf8")) as ScreenMap;

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -10,6 +11,8 @@ export type Platform = "ios" | "android";
 export type DeviceInfo = { id: string; name: string; platform: Platform };
 
 export type UiElement = {
+  /** The platform's name for the kind of element, such as `AXTextField`. */
+  role?: string;
   testId?: string;
   label?: string;
   text?: string;
@@ -86,20 +89,49 @@ function deepLinkError(platform: Platform, url: string, raw: string): DeepLinkEr
   return new DeepLinkError(`Could not open ${url} on the device: ${raw.trim()}`);
 }
 
+/** The app that shows simulator windows: Simulator, or DeviceHub from Xcode 27. */
+const SIMULATOR_APPS = ["Simulator", "DeviceHub"];
+
 /** Puts the simulator window in front, where the iOS "Open in …?" alert needs a tap. Never fails. */
 async function bringSimulatorToFront(exec: ExecFn, hostPlatform: NodeJS.Platform): Promise<void> {
   if (hostPlatform !== "darwin") return;
-  try {
-    await exec("open", ["-a", "Simulator"], { timeout: 5_000 });
-  } catch {
-    // The deep link still opens; the alert just stays behind other windows.
+  for (const app of SIMULATOR_APPS) {
+    try {
+      await exec("open", ["-a", app], { timeout: 5_000 });
+      return;
+    } catch {
+      // The deep link still opens; the alert just stays behind other windows.
+    }
   }
+}
+
+/** Deterministic status bar keeps re-captures byte-identical and the board tidy. */
+function frozenStatusBar(target: string): string[] {
+  return [
+    "simctl",
+    "status_bar",
+    target,
+    "override",
+    "--time",
+    "9:41",
+    "--batteryState",
+    "charged",
+    "--batteryLevel",
+    "100",
+    "--cellularBars",
+    "4",
+  ];
+}
+
+function clearedStatusBar(target: string): string[] {
+  return ["simctl", "status_bar", target, "clear"];
 }
 
 /** `deviceId` picks a booted simulator by UDID; without it, `device()` pins the first booted one. */
 export class IosSimctlDriver implements DeviceDriver {
   readonly name = "simctl" as const;
   readonly platform = "ios" as const;
+  private fronted = false;
 
   constructor(
     private readonly exec: ExecFn = defaultExec,
@@ -132,8 +164,10 @@ export class IosSimctlDriver implements DeviceDriver {
     return null;
   }
 
+  /** Fronts the simulator for the first link only: that is the one iOS asks about, and the developer taps. */
   async openUrl(url: string): Promise<void> {
-    await bringSimulatorToFront(this.exec, this.hostPlatform);
+    if (!this.fronted) await bringSimulatorToFront(this.exec, this.hostPlatform);
+    this.fronted = true;
     try {
       await this.exec("xcrun", ["simctl", "openurl", this.target, url]);
     } catch (error) {
@@ -141,35 +175,24 @@ export class IosSimctlDriver implements DeviceDriver {
     }
   }
 
+  /** Shoots to a temporary file: simctl in Xcode 27.3 takes "-" as a file name, not as stdout. */
   async screenshot(): Promise<Buffer> {
-    const { stdout } = await this.exec(
-      "xcrun",
-      ["simctl", "io", this.target, "screenshot", "--type=png", "-"],
-      { encoding: "buffer" }
-    );
-    return asBuffer(stdout);
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "detour-shot-"));
+    const file = path.join(dir, "screen.png");
+    try {
+      await this.exec("xcrun", ["simctl", "io", this.target, "screenshot", "--type=png", file]);
+      return await fs.promises.readFile(file);
+    } finally {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    }
   }
 
-  /** Deterministic status bar keeps re-captures byte-identical and the board tidy. */
   async freezeStatusBar(): Promise<void> {
-    await this.exec("xcrun", [
-      "simctl",
-      "status_bar",
-      this.target,
-      "override",
-      "--time",
-      "9:41",
-      "--batteryState",
-      "charged",
-      "--batteryLevel",
-      "100",
-      "--cellularBars",
-      "4",
-    ]);
+    await this.exec("xcrun", frozenStatusBar(this.target));
   }
 
   async restoreStatusBar(): Promise<void> {
-    await this.exec("xcrun", ["simctl", "status_bar", this.target, "clear"]);
+    await this.exec("xcrun", clearedStatusBar(this.target));
   }
 }
 
@@ -273,6 +296,8 @@ export class ArgentDriver implements DeviceDriver {
   private tools: string[] = [];
   private udid: string | null = null;
   private info: DeviceInfo | null = null;
+  private statusBarFrozen = false;
+  private rawDescribe: boolean | null = null;
 
   constructor(
     readonly platform: Platform,
@@ -348,9 +373,10 @@ export class ArgentDriver implements DeviceDriver {
     return device.id;
   }
 
+  /** An Argent that taps answers the iOS alert itself, so the simulator window stays where it is. */
   async openUrl(url: string): Promise<void> {
     const udid = await this.requireUdid();
-    if (this.platform === "ios") await bringSimulatorToFront(this.exec, this.hostPlatform);
+    if (this.platform === "ios" && !this.has("gesture-tap")) await bringSimulatorToFront(this.exec, this.hostPlatform);
     try {
       await this.invoke(["run", "open-url", "--udid", udid, "--url", url]);
     } catch (error) {
@@ -401,11 +427,46 @@ export class ArgentDriver implements DeviceDriver {
     }
   }
 
+  /** Argent has no status bar tool, so an iOS simulator gets simctl's; any other device keeps its own. */
+  async freezeStatusBar(): Promise<void> {
+    if (this.platform !== "ios") return;
+    const udid = await this.requireUdid();
+    try {
+      await this.exec("xcrun", frozenStatusBar(udid));
+      this.statusBarFrozen = true;
+    } catch {
+      // Not a simulator, or no Xcode tools: the shots keep the live status bar.
+    }
+  }
+
+  async restoreStatusBar(): Promise<void> {
+    if (!this.statusBarFrozen) return;
+    this.statusBarFrozen = false;
+    try {
+      await this.exec("xcrun", clearedStatusBar(await this.requireUdid()));
+    } catch {
+      // The override ends with the simulator session anyway.
+    }
+  }
+
+  /** Newer Argents print a frame for every element only with `--raw`; older ones have no such flag. */
+  private async describeFlags(): Promise<string[]> {
+    if (this.rawDescribe === null) {
+      try {
+        this.rawDescribe = /--raw\b/.test(await this.invoke(["run", "describe", "--help"]));
+      } catch {
+        this.rawDescribe = false;
+      }
+    }
+    return this.rawDescribe ? ["--raw"] : [];
+  }
+
   async elements(): Promise<UiElement[]> {
     if (!this.has("describe")) return [];
     const udid = await this.requireUdid();
     try {
-      const parsed = JSON.parse(await this.invoke(["run", "describe", "--udid", udid])) as {
+      const flags = await this.describeFlags();
+      const parsed = JSON.parse(await this.invoke(["run", "describe", "--udid", udid, ...flags])) as {
         description?: string;
       };
       return parseDescribeTree(parsed.description ?? "");
@@ -418,7 +479,7 @@ export class ArgentDriver implements DeviceDriver {
 const FRAME_AT_END = /\s*\((-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+)\)\s*$/;
 const FLAGS_AT_END = /\s*\[[a-z0-9=,-]*\]$/i;
 /** Anchored at the start too: an element with no label begins with its first attribute. */
-const ATTR_AT_END = /(?:^|\s+)(id|identifier|testID|value)="((?:[^"\\]|\\.)*)"$/i;
+const ATTR_AT_END = /(?:^|\s+)(id|identifier|testID|value|hint)="((?:[^"\\]|\\.)*)"$/i;
 /** A package-qualified Android resource-id, e.g. `com.example.app:id/submit`. */
 const RESOURCE_ID_PREFIX = /^[A-Za-z][\w.]*:id\//;
 
@@ -468,14 +529,15 @@ export function parseDescribeTree(description: string): UiElement[] {
     if (frame.width <= 0 || frame.height <= 0) continue;
 
     let rest = (head[2] ?? "").trim().replace(FLAGS_AT_END, "");
-    const element: UiElement = { frame };
+    const element: UiElement = { frame, ...(head[1] ? { role: head[1] } : {}) };
 
     let value: string | undefined;
     let attr: RegExpExecArray | null;
     while ((attr = ATTR_AT_END.exec(rest)) !== null) {
       const content = unescapeDescribe(attr[2] ?? "");
-      if (attr[1]?.toLowerCase() === "value") value = content;
-      else if (content) element.testId = content.replace(RESOURCE_ID_PREFIX, "");
+      const name = attr[1]?.toLowerCase();
+      if (name === "value") value = content;
+      else if (name !== "hint" && content) element.testId = content.replace(RESOURCE_ID_PREFIX, "");
       rest = rest.slice(0, attr.index);
     }
 

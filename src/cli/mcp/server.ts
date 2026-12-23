@@ -7,6 +7,7 @@ import {
 import { ErrorCode, GetPromptRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { EXPERIMENTS_DIR } from "../../config";
+import { APP_MAP_KEY } from "../../types/screen-map";
 import { CLI_VERSION } from "../../version";
 import {
   completeExperimentRemote,
@@ -106,11 +107,13 @@ Screen capture tools (visual screen graph):
 - capture_screens — checks prerequisites and returns the CLI command to run
 - publish_screen_map — upload the staged screenshots and commit the map for a captured key
 - get_experiment_screens — read the captured graph back from the dashboard
+Each takes app: true in place of a key, for a map of every screen of the App (CLI: ${cli} capture --app): one
+screenshot per route, published even when some screens could not be reached.
 This server CANNOT drive a simulator. Screenshots are taken by '${cli} capture <Key>' against a
 booted device. Plan here, then run '${cli} capture <Key> --yes' yourself when your shell is on the
 machine with the booted device, the Experiments terms are accepted, ${DEV_DATA_CONFIRMED}
-and no planned screen has a dynamic route (the CLI
-takes route values only at its prompts), or hand the command to the developer; never
+and every dynamic route in the plan has its values in routeParams (the returned
+command carries them as --param flags), or hand the command to the developer; never
 report screens as captured unless a tool or command result said so. Capture requires an
 Expo Router project, a development build running on a booted device, a scheme in app.json / app.config.*,
 and the Experiments terms accepted by an owner or admin in the dashboard's Experiments tab (only a person can accept them).
@@ -193,6 +196,13 @@ const neighboursSchema = z
   .optional()
   .describe(
     "false: plan and capture only the screens under test, without the screens one hop away (the CLI's --no-neighbours). Default true"
+  );
+
+const appSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    "true: every screen of the App instead of one key's (the CLI's --app), one screenshot per route with each experiment at A and each flag at its default. Leave the key out"
   );
 
 /** Any single upper-case letter, not only A or B, so A/B/n experiments can be concluded. */
@@ -956,12 +966,13 @@ export function createMcpServer(binding: McpBinding): McpServer {
     "plan_screen_capture",
     {
       description:
-        `Build the screen capture plan for an experiment or feature flag: which routes will be visited, the variant letters photographed on each (a flag's declared variants, as an experiment's), the deep link used for each, which dynamic route params still need values, and every blocker that would stop '${cli} capture' before it starts. Unaccepted Experiments terms and a missing CLI Key are warn-level blockers here: the plan does not need them, the capture does. neighbours lists the screens one hop from the screens under test, which capture also photographs so the board shows how users reach them, each with mayBlock: what the code shows may stop it (a dynamic segment without a value, no deep link). Whether a screen needs sign-in is only known when capture runs. Read-only; does not touch a device.`,
+        `Build the screen capture plan for an experiment or feature flag, or with app: true for every screen of the App: which routes will be visited, the variant letters photographed on each (a flag's declared variants, as an experiment's), the deep link used for each, which dynamic route params still need values, and every blocker that would stop '${cli} capture' before it starts. Unaccepted Experiments terms and a missing CLI Key are warn-level blockers here: the plan does not need them, the capture does. neighbours lists the screens one hop from the screens under test, which capture also photographs so the board shows how users reach them, each with mayBlock: what the code shows may stop it (a dynamic segment without a value, no deep link). Whether a screen needs sign-in is only known when capture runs. Read-only; does not touch a device.`,
       inputSchema: {
         experimentKey: z
           .string()
           .optional()
           .describe("Experiment or flag key. Omit to list what is capturable."),
+        app: appSchema,
         platform: z.enum(["ios", "android"]).optional(),
         scheme: z.string().optional().describe("Overrides expo.scheme from app.json"),
         routeParams: z
@@ -975,6 +986,7 @@ export function createMcpServer(binding: McpBinding): McpServer {
       wrapTool(() =>
         handlePlanScreenCapture(config(), {
           ...(args.experimentKey ? { experimentKey: args.experimentKey } : {}),
+          ...(args.app ? { app: true } : {}),
           ...(args.platform ? { platform: args.platform } : {}),
           ...(args.scheme ? { scheme: args.scheme } : {}),
           ...(args.routeParams ? { routeParams: args.routeParams } : {}),
@@ -987,9 +999,10 @@ export function createMcpServer(binding: McpBinding): McpServer {
     "capture_screens",
     {
       description:
-        `Check every prerequisite for capturing experiment or flag screenshots and return the exact CLI command to run. Actual capture runs locally via '${cli} capture <key>' — this server cannot drive a simulator. The CLI itself checks the device and that a development build is running before it shoots.`,
+        `Check every prerequisite for capturing experiment or flag screenshots, or with app: true every screen of the App, and return the exact CLI command to run. Actual capture runs locally via '${cli} capture <key>' or '${cli} capture --app' — this server cannot drive a simulator. The CLI itself checks the device and that a development build is running before it shoots.`,
       inputSchema: {
-        experimentKey: z.string(),
+        experimentKey: z.string().optional().describe("Experiment or flag key; required unless app is true"),
+        app: appSchema,
         platform: z.enum(["ios", "android"]).optional(),
         routeParams: z
           .record(z.string(), z.record(z.string(), z.string()))
@@ -1001,6 +1014,9 @@ export function createMcpServer(binding: McpBinding): McpServer {
     },
     async (args) =>
       wrapTool(async () => {
+        if (!args.experimentKey === !args.app) {
+          throw new Error("Pass either experimentKey or app: true to capture_screens.");
+        }
         const terms = await fetchTermsStatus(auth()).catch(() => null);
         if (terms && !terms.accepted) {
           const acceptUrl = await experimentsPageUrl(auth());
@@ -1011,7 +1027,8 @@ export function createMcpServer(binding: McpBinding): McpServer {
           };
         }
         return handleCaptureScreens(config(), {
-          experimentKey: args.experimentKey,
+          ...(args.experimentKey ? { experimentKey: args.experimentKey } : {}),
+          ...(args.app ? { app: true } : {}),
           ...(args.platform ? { platform: args.platform } : {}),
           ...(args.scheme ? { scheme: args.scheme } : {}),
           ...(args.routeParams ? { routeParams: args.routeParams } : {}),
@@ -1030,6 +1047,10 @@ export function createMcpServer(binding: McpBinding): McpServer {
           .string()
           .optional()
           .describe(`Publish the staged ${EXPERIMENTS_DIR}/screens/<key>.map.json`),
+        app: z
+          .boolean()
+          .optional()
+          .describe(`true: publish the map of the whole App, staged as ${EXPERIMENTS_DIR}/screens/_app.map.json by '${cli} capture --app'`),
         map: z
           .any()
           .optional()
@@ -1038,10 +1059,11 @@ export function createMcpServer(binding: McpBinding): McpServer {
           ),
       },
     },
-    async ({ experimentKey, map }) =>
+    async ({ experimentKey, app, map }) =>
       wrapTool(() =>
         handlePublishScreenMap(config(), {
           ...(experimentKey ? { experimentKey } : {}),
+          ...(app ? { app } : {}),
           ...(map ? { map } : {}),
         })
       )
@@ -1051,14 +1073,18 @@ export function createMcpServer(binding: McpBinding): McpServer {
     "get_experiment_screens",
     {
       description:
-        "Retrieve the screen map recorded on the dashboard for an experiment: its screens and trigger coordinates, a signed URL per screenshot (assetUrls, valid for an hour), every version (newest first) and which one is frozen with the results. status is not_found (no such experiment), no_map (nothing published yet) or unknown_version.",
+        "Retrieve the screen map recorded on the dashboard for an experiment, or with app: true for the whole App: its screens and trigger coordinates, a signed URL per screenshot (assetUrls, valid for an hour), every version (newest first) and which one is frozen with the results. status is not_found (no such experiment), no_map (nothing published yet) or unknown_version.",
       inputSchema: {
-        key: z.string(),
+        key: z.string().optional().describe("Experiment or flag key; required unless app is true"),
+        app: z.boolean().optional().describe("true: the map of the whole App, published by 'capture --app'"),
         versionId: z.string().optional(),
       },
     },
-    async ({ key, versionId }) =>
-      wrapTool(() => getExperimentScreens(key, auth(), versionId))
+    async ({ key, app, versionId }) =>
+      wrapTool(() => {
+        if (!key === !app) throw new Error("Pass either key or app: true to get_experiment_screens.");
+        return getExperimentScreens(key ?? APP_MAP_KEY, auth(), versionId);
+      })
   );
 
   server.registerResource(

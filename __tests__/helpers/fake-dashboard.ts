@@ -20,6 +20,8 @@ export type FakeDashboard = {
   exchanges(): number;
   /** The next exchange answers with this status and raw body instead of trading the code. */
   failNextExchange(status: number, body: string): void;
+  /** Every Screen Map committed, with the path it was posted to. */
+  committedMaps(): Array<{ path: string; map: Record<string, unknown> }>;
   close(): Promise<void>;
 };
 
@@ -43,6 +45,8 @@ export async function startFakeDashboard(): Promise<FakeDashboard> {
   const codes = new Map<string, { codeChallenge: string; keys: LoginKeys }>();
   let exchanges = 0;
   let nextExchangeFailure: { status: number; body: string } | null = null;
+  const assets = new Set<string>();
+  const maps: Array<{ path: string; map: Record<string, unknown> }> = [];
   const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && req.url === "/api/experiments/cli-login/exchange") {
       const { code, codeVerifier } = JSON.parse(await readBody(req)) as { code: string; codeVerifier: string };
@@ -68,12 +72,39 @@ export async function startFakeDashboard(): Promise<FakeDashboard> {
     const json = (status: number, body: unknown) =>
       res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
     const isFlag = req.url === `/api/experiments/experiments/${FAKE_FLAG_KEY}`;
-    if (req.url !== "/api/experiments/whoami" && !isFlag) {
+    const url = req.url ?? "";
+    const isScreens = url === "/api/experiments/terms" || /^\/api\/experiments\/(experiments\/[^/]+\/)?screens\b/.test(url);
+    if (url !== "/api/experiments/whoami" && !isFlag && !isScreens) {
       res.writeHead(404).end();
       return;
     }
     if (req.headers["authorization"] !== `Bearer ${GOOD_KEY}` || req.headers["x-app-id"] !== FAKE_APP_ID) {
       json(401, { error: "Invalid CLI Key" });
+      return;
+    }
+    if (url === "/api/experiments/terms") {
+      json(200, { accepted: true, requiredVersion: "1", acceptedVersion: "1", documents: {}, trainingEnabled: null });
+      return;
+    }
+    if (url === "/api/experiments/screens/assets/check") {
+      const { hashes } = JSON.parse(await readBody(req)) as { hashes: string[] };
+      json(200, { missing: hashes.filter((hash) => !assets.has(hash)) });
+      return;
+    }
+    if (req.method === "PUT" && url.startsWith("/api/experiments/screens/assets/")) {
+      await readBody(req);
+      const hash = url.slice("/api/experiments/screens/assets/".length);
+      json(200, { status: assets.has(hash) ? "exists" : "created" });
+      assets.add(hash);
+      return;
+    }
+    if (isScreens) {
+      if (req.method !== "POST") {
+        json(404, { error: "No Screen Map", code: "no_screen_map" });
+        return;
+      }
+      maps.push({ path: url, map: JSON.parse(await readBody(req)) as Record<string, unknown> });
+      json(201, { versionId: `v${maps.length}` });
       return;
     }
     if (isFlag) {
@@ -100,6 +131,7 @@ export async function startFakeDashboard(): Promise<FakeDashboard> {
     failNextExchange(status, body) {
       nextExchangeFailure = { status, body };
     },
+    committedMaps: () => maps,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

@@ -4,11 +4,18 @@ import path from "node:path";
 import pc from "picocolors";
 import type { CliUI } from "../ui/contract";
 import { CLI_PACKAGE_NAME, PACKAGE_NAME, SETUP_DOCS_URL } from "../../constants";
-import { APP_ID_ENV, BASE_URL } from "../../config";
+import { APP_ID_ENV, BASE_URL, CLI_KEY_ENV } from "../../config";
 import { CLI_VERSION } from "../../version";
 import { readAppEnv, type EnvValue } from "../domain/app-env";
 import { CONFIG_FILENAME, readConfigFile } from "../domain/config";
-import { appLabel, hasStoredCredentials, readCredentialsFile, saveAppNames, storedAppLabel } from "../domain/credentials";
+import {
+  appLabel,
+  getCredentials,
+  hasStoredCredentials,
+  readCredentialsFile,
+  saveAppNames,
+  storedAppLabel,
+} from "../domain/credentials";
 import { getWhoAmI, whoAmINames } from "../domain/dashboard";
 import { chooseAdapters } from "../domain/init-adapters";
 import { writeMcpConfigs } from "../domain/init-mcp-write";
@@ -191,7 +198,7 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
     viaLogin = asked?.viaLogin ?? false;
     if (envApp && appId === envApp.value && !json.enabled) {
       ui.log(
-        hasStoredCredentials(appId)
+        getCredentials(appId).cliApiKey
           ? `Using App "${storedAppLabel(appId)}": ${envApp.file} sets ${APP_ID_ENV} to it.`
           : `The app uses App "${appId}" (${APP_ID_ENV} in ${envApp.file}), and no CLI Key is stored for it: log in to that App.`
       );
@@ -211,19 +218,24 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   }
 
   const library = !appId && Boolean(flags.library);
-  let loggedIn = appId ? hasStoredCredentials(appId) : library;
+  const cliApiKey = appId ? getCredentials(appId).cliApiKey : undefined;
+  const fromEnv = Boolean(process.env[CLI_KEY_ENV]);
+  let loggedIn = appId ? Boolean(cliApiKey) : library;
   let rejected = false;
   let mismatch = false;
   let uncheckedBecause: string | undefined;
   if (appId && loggedIn && !viaLogin) {
-    const check = await getWhoAmI({ appId, cliApiKey: readCredentialsFile()[appId]?.cliApiKey });
+    const check = await getWhoAmI({ appId, cliApiKey });
     rejected = !check.loggedIn;
     loggedIn = check.loggedIn;
     uncheckedBecause = check.error;
   }
   const label = appId ? storedAppLabel(appId) : undefined;
-  const rejection = `The dashboard at ${BASE_URL} rejected the CLI Key stored for App "${label}".`;
-  if (appId && !loggedIn && interactive) {
+  const rejection = `The dashboard at ${BASE_URL} rejected the CLI Key ${fromEnv ? `in ${CLI_KEY_ENV}` : "stored"} for App "${label}".`;
+  const relogin = fromEnv
+    ? `Set ${CLI_KEY_ENV} to a CLI Key of that App, or unset it and run \`${resolveCliCommand(dir)} login\`.`
+    : `Run \`${resolveCliCommand(dir)} login\` to store a new one.`;
+  if (appId && !loggedIn && interactive && !(rejected && fromEnv)) {
     if (rejected) ui.log(`${rejection} Log in again to store a new one.`);
     const login = await runLoginCommand(ui, dir, { leaveConfig: true });
     loggedIn = login.appId === appId;
@@ -245,11 +257,11 @@ export async function runInitCommand(ui: CliUI, cwd: string, flags: InitFlags = 
   const nextSteps = [
     ...(install && install.status !== "present" && install.status !== "installed" ? [`Run \`${install.command}\`.`] : []),
     ...(appId && !loggedIn
-      ? [rejected ? `${rejection} Run \`${cli} login\` to store a new one.` : `Run \`${cli} login\` to store the App's CLI Key.`]
+      ? [rejected ? `${rejection} ${relogin}` : `Run \`${cli} login\` to store the App's CLI Key.`]
       : []),
     ...(uncheckedBecause
       ? [
-          `The CLI Key stored for App "${label}" could not be checked (${uncheckedBecause}). Run \`${cli} whoami\` later to confirm it works.`,
+          `The CLI Key ${fromEnv ? `in ${CLI_KEY_ENV}` : "stored"} for App "${label}" could not be checked (${uncheckedBecause}). Run \`${cli} whoami\` later to confirm it works.`,
         ]
       : []),
     ...(!appId && !library
