@@ -112,8 +112,8 @@ screenshot per route, published even when some screens could not be reached.
 This server CANNOT drive a simulator. Screenshots are taken by '${cli} capture <Key>' against a
 booted device. Plan here, then run '${cli} capture <Key> --yes' yourself when your shell is on the
 machine with the booted device, the Experiments terms are accepted, ${DEV_DATA_CONFIRMED}
-and no planned screen has a dynamic route (the CLI
-takes route values only at its prompts), or hand the command to the developer; never
+and every dynamic route in the plan has its values in routeParams (the returned
+command carries them as --param flags), or hand the command to the developer; never
 report screens as captured unless a tool or command result said so. Capture requires an
 Expo Router project, a development build running on a booted device, a scheme in app.json / app.config.*,
 and the Experiments terms accepted by an owner or admin in the dashboard's Experiments tab (only a person can accept them).

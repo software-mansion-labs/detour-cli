@@ -14,7 +14,7 @@ import {
   type Platform,
 } from "../../mcp/device";
 import { fetchTermsStatus } from "../../mcp/publish";
-import { resolveAppDir, type ProjectConfig } from "./config";
+import { configFlag, dependsOnExpoRouter, resolveAppDir, shellArg, type ProjectConfig } from "./config";
 import {
   DashboardHttpError,
   experimentsPageUrl,
@@ -63,6 +63,7 @@ export type CaptureIssueId =
   | "dev-build-missing"
   | "dev-build-unconfirmed"
   | "dynamic-params"
+  | "param-unused"
   | "too-many-shots"
   | "dashboard-unreachable"
   | AnchorWarningId;
@@ -113,6 +114,8 @@ export type CaptureAssessment = {
   routes: string[];
   plan: ScreenPlan | null;
   screens: CaptureScreenPreview[];
+  /** The value capture fills each dynamic segment with, by route: `routeParams`, else `params`. */
+  routeParams: Record<string, Record<string, string>>;
   blockers: CaptureIssue[];
   /** The capture command as this project runs the CLI, with the flags this assessment resolved. */
   command: string | null;
@@ -126,6 +129,8 @@ type AssessCaptureOptions = {
   platform?: Platform;
   scheme?: string;
   routeParams?: Record<string, Record<string, string>>;
+  /** Values by segment name, for every route that has the segment; `routeParams` wins for its route. */
+  params?: Record<string, string>;
   /** The App's keys; the terms and dashboard checks need them. */
   auth?: DashboardAuth;
   /**
@@ -137,8 +142,10 @@ type AssessCaptureOptions = {
   planOnly?: boolean;
   /** How far from the screens under test to plan; 0 is `--no-neighbours`. */
   hops?: number;
-  /** The `--device` UDID or serial the probe looked for. */
+  /** The `--device` UDID or serial: the probe looks for it and `command` carries it. */
   deviceId?: string;
+  /** False is `--no-publish`, which `command` then carries. */
+  publish?: boolean;
   /** The driver to probe with, or a function resolving it, called only when the probe runs. */
   driver?: DeviceDriver | null | (() => Promise<DeviceDriver | null>);
   // Seams, so tests need neither a network nor a booted device.
@@ -304,6 +311,100 @@ function termsCheckFailure(error: unknown): string {
   return `The dashboard did not report the Experiments terms: ${reason}`;
 }
 
+function noAppDirIssue(config: ProjectConfig): CaptureIssue {
+  const why =
+    " Screen capture reaches screens by deep link and derives them from Expo Router file conventions, so it only supports Expo Router projects.";
+  if (config.appDir) {
+    return {
+      id: "no-expo-router",
+      level: "error",
+      message: `The config's appDir "${path.relative(config.dir, config.appDir)}" does not exist.${why}`,
+      fix: `Point "appDir" in ${config.path} at the Expo Router app directory.`,
+    };
+  }
+  if (dependsOnExpoRouter(config.dir)) {
+    return {
+      id: "no-expo-router",
+      level: "error",
+      message: `No Expo Router app directory: looked for "app" and "src/app" beside ${config.path}.${why}`,
+      fix: `Set "appDir" in ${config.path} if the routes live elsewhere.`,
+    };
+  }
+  return {
+    id: "no-expo-router",
+    level: "error",
+    message: `This app does not depend on expo-router, and ${config.path} names no "appDir".${why}`,
+    fix: `A React Navigation or AppRegistry app has no route files to enumerate, so capture cannot plan it. If this app does have Expo Router route files, set "appDir" in ${config.path}.`,
+  };
+}
+
+type Declared = Pick<ReturnType<typeof declaredTargets>, "project" | "experiments" | "flagSites" | "flagKeys">;
+
+/**
+ * The registry's targets, or the issue that kept them from being read. Opening the program is the slow
+ * part of a plan, so an app with no route to plan skips it.
+ */
+function readDeclared(config: ProjectConfig, cli: string): { declared: Declared | null; issue: CaptureIssue | null } {
+  try {
+    const declared = declaredTargets(config);
+    return {
+      declared,
+      issue:
+        declared.errors.length > 0
+          ? {
+              id: "registry-invalid",
+              level: "error",
+              message: `The registry or an experiment file has problems:\n${declared.errors.map((e) => `  - ${e}`).join("\n")}`,
+              fix: `Fix them; \`${cli} doctor\` reports the same list.`,
+            }
+          : null,
+    };
+  } catch (error) {
+    return {
+      declared: null,
+      issue: {
+        id: "registry-invalid",
+        level: "error",
+        message: `Could not read the registry ${config.registryPath}: ${errText(error)}`,
+        fix: `Check "registry" and "tsconfig" in ${config.path}.`,
+      },
+    };
+  }
+}
+
+/** Reads `--param` values: `name=value` for every route with that segment, `/route:name=value` for one. */
+export function parseParamFlags(flags: string[]): {
+  params: Record<string, string>;
+  routeParams: Record<string, Record<string, string>>;
+} {
+  const params: Record<string, string> = {};
+  const byRoute: Record<string, Record<string, string>> = {};
+  for (const flag of flags) {
+    const colon = flag.startsWith("/") ? flag.indexOf(":") : -1;
+    const pair = flag.slice(colon + 1);
+    const equals = pair.indexOf("=");
+    if ((flag.startsWith("/") && colon === -1) || equals <= 0 || equals === pair.length - 1) {
+      throw new Error(`--param takes name=value or /route:name=value, not "${flag}".`);
+    }
+    const name = pair.slice(0, equals);
+    const value = pair.slice(equals + 1);
+    if (colon === -1) params[name] = value;
+    else (byRoute[flag.slice(0, colon)] ??= {})[name] = value;
+  }
+  return { params, routeParams: byRoute };
+}
+
+/** The `--param` flags that hand these values back to the capture command. */
+function paramFlags(params: Record<string, string>, byRoute: Record<string, Record<string, string>>): string {
+  const flags = [
+    ...Object.entries(params).map(([name, value]) => `${name}=${value}`),
+    ...Object.entries(byRoute).flatMap(([route, values]) =>
+      Object.entries(values).map(([name, value]) => `${route}:${name}=${value}`)
+    ),
+  ];
+  return flags.map((flag) => ` --param ${shellArg(flag)}`).join("");
+}
+
 /**
  * Pre-flight assessment for screen capture. Never throws for a user-facing condition: each one
  * becomes a blocker. The dashboard is optional: it only names flags that exist remotely.
@@ -314,6 +415,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     app = false,
     platform = "ios",
     routeParams: suppliedParams = {},
+    params: namedParams = {},
     auth = {},
     probeDevice = true,
     planOnly = false,
@@ -376,22 +478,12 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
   }
 
   const appDir = resolveAppDir(config);
-  const routes = enumerateRoutes(appDir, projectRoot);
+  const routes = enumerateRoutes(appDir, projectRoot, platform);
+  const hasRoutes = routes.length > 0;
 
   if (!appDir) {
-    add({
-      id: "no-expo-router",
-      level: "error",
-      message:
-        (config.appDir
-          ? `The config's appDir "${path.relative(projectRoot, config.appDir)}" does not exist.`
-          : `No Expo Router app directory: looked for "app" and "src/app" beside ${config.path}, in an app that depends on expo-router.`) +
-        ` Screen capture reaches screens by deep link and derives them from Expo Router file conventions, so it only supports Expo Router projects.`,
-      fix: config.appDir
-        ? `Point "appDir" in ${config.path} at the Expo Router app directory.`
-        : `Set "appDir" in ${config.path} if the routes live elsewhere. React Navigation / AppRegistry apps have no route files to enumerate.`,
-    });
-  } else if (routes.length === 0) {
+    add(noAppDirIssue(config));
+  } else if (!hasRoutes) {
     add({
       id: "no-routes",
       level: "error",
@@ -400,30 +492,13 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     });
   }
 
-  let project: Project | null = null;
-  let experiments: PlanExperiment[] = [];
-  let flagSites: FlagSite[] = [];
-  let flagKeys: string[] = [];
-  try {
-    const declared = declaredTargets(config);
-    ({ project, experiments, flagSites, flagKeys } = declared);
-    if (declared.errors.length > 0) {
-      add({
-        id: "registry-invalid",
-        level: "error",
-        message: `The registry or an experiment file has problems:\n${declared.errors.map((e) => `  - ${e}`).join("\n")}`,
-        fix: `Fix them; \`${cli} doctor\` reports the same list.`,
-      });
-    }
-  } catch (error) {
-    add({
-      id: "registry-invalid",
-      level: "error",
-      message: `Could not read the registry ${config.registryPath}: ${errText(error)}`,
-      fix: `Check "registry" and "tsconfig" in ${config.path}.`,
-    });
-  }
-  if (!app && experiments.length === 0 && flagSites.length === 0 && !blockers.some((b) => b.id === "registry-invalid")) {
+  const { declared, issue: registryIssue } = hasRoutes ? readDeclared(config, cli) : { declared: null, issue: null };
+  if (registryIssue) add(registryIssue);
+  const project = declared?.project ?? null;
+  const experiments = declared?.experiments ?? [];
+  const flagSites = declared?.flagSites ?? [];
+  const flagKeys = declared?.flagKeys ?? [];
+  if (hasRoutes && !app && experiments.length === 0 && flagSites.length === 0 && !registryIssue) {
     add({
       id: "registry-empty",
       level: "warn",
@@ -434,7 +509,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
   }
 
   let dashboardFlagKeys: string[] = [];
-  if (auth.cliApiKey && auth.appId) {
+  if (hasRoutes && auth.cliApiKey && auth.appId) {
     try {
       const remote = await listExperimentsImpl(auth);
       dashboardFlagKeys = remote.filter((item) => item.kind === "flag").map((item) => item.key);
@@ -454,7 +529,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
   };
 
   let target: CaptureTarget | null = app ? APP_TARGET : null;
-  if (experimentKey !== undefined) {
+  if (hasRoutes && experimentKey !== undefined) {
     const experiment = experiments.find((item) => item.key === experimentKey);
     const sites = flagSites.filter((site) => site.flagKey === experimentKey);
 
@@ -487,11 +562,12 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
   }
 
   let plan: ScreenPlan | null = null;
-  if (target && project && routes.length > 0) {
+  if (target && project) {
     plan = buildScreenPlan({
       project,
       root: projectRoot,
       appDir,
+      platform,
       experiments,
       target,
       flagSites,
@@ -564,7 +640,7 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
   const screens: CaptureScreenPreview[] = (plan?.screens ?? []).map((screen) => {
     const supplied = suppliedParams[screen.route] ?? {};
     const params = routeParams(screen.route).map((name) => {
-      const value = supplied[name];
+      const value = supplied[name] ?? namedParams[name];
       return {
         name,
         ...(value !== undefined && value !== "" ? { value } : {}),
@@ -615,8 +691,29 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
       route: screen.route,
       params: missing,
       message: `"${screen.route}" has dynamic segment${missing.length > 1 ? "s" : ""} ${fmtList(missing)} with no value, so it cannot be deep-linked.`,
-      fix: `Supply routeParams for "${screen.route}", or leave it blank at the prompt and walk to the screen yourself while capture waits.`,
+      fix: `Pass ${missing.map((name) => `--param ${name}=<value>`).join(" ")} (MCP: routeParams), or leave it blank at the prompt and walk to the screen yourself while capture waits.`,
     });
+  }
+
+  const segments = new Set(screens.flatMap((screen) => screen.params.map((param) => param.name)));
+  const unused = [
+    ...Object.keys(namedParams).filter((name) => !segments.has(name)),
+    ...Object.entries(suppliedParams).flatMap(([route, values]) => unusedRouteParams(route, values, screens)),
+  ];
+  if (plan && unused.length > 0) {
+    add({
+      id: "param-unused",
+      level: "warn",
+      params: unused,
+      message: `No planned screen takes ${fmtList(unused)}, so ${unused.length > 1 ? "those values are" : "that value is"} not used.`,
+      fix: "Check the spelling against the dynamic segments in the plan, for example [id] in /item/[id].",
+    });
+  }
+
+  const resolvedParams: Record<string, Record<string, string>> = {};
+  for (const screen of screens) {
+    const known = screen.params.flatMap((param) => (param.value === undefined ? [] : [[param.name, param.value] as const]));
+    if (known.length > 0) resolvedParams[screen.route] = Object.fromEntries(known);
   }
 
   const shotCount = plan ? plannedShotCount(plan) : 0;
@@ -652,12 +749,17 @@ export async function assessCapture(options: AssessCaptureOptions): Promise<Capt
     routes: routes.map((route) => route.route),
     plan,
     screens,
+    routeParams: resolvedParams,
     blockers,
     command: target
       ? `${cli} capture ${target.kind === "app" ? "--app" : target.key}` +
         (platform === "android" ? " --platform android" : "") +
+        (options.deviceId ? ` --device ${shellArg(options.deviceId)}` : "") +
         (options.scheme ? ` --scheme ${options.scheme}` : "") +
-        (hops === 0 && target.kind !== "app" ? " --no-neighbours" : "")
+        (hops === 0 && target.kind !== "app" ? " --no-neighbours" : "") +
+        (options.publish === false ? " --no-publish" : "") +
+        paramFlags(namedParams, suppliedParams) +
+        configFlag(config)
       : null,
   };
 }
@@ -714,6 +816,16 @@ function devBuildIssue(status: MetroStatus, platform: Platform, device: DeviceIn
 
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** What `values` for `route` no planned screen takes: the route itself, or `route:name` per stray name. */
+function unusedRouteParams(route: string, values: Record<string, string>, screens: CaptureScreenPreview[]): string[] {
+  const screen = screens.find((candidate) => candidate.route === route);
+  if (!screen) return [route];
+  const segments = new Set(screen.params.map((param) => param.name));
+  return Object.keys(values)
+    .filter((name) => !segments.has(name))
+    .map((name) => `${route}:${name}`);
 }
 
 function fmtList(values: string[]): string {

@@ -270,6 +270,14 @@ export function isStatLockError(error: unknown): error is DashboardHttpError {
   );
 }
 
+const MAX_PLAIN_ERROR = 300;
+
+/** A failed reply's body when it is a short line of text; a page of HTML or a long body gives "". */
+function plainErrorBody(text: string): string {
+  const body = text.trim();
+  return body.startsWith("<") || body.length > MAX_PLAIN_ERROR ? "" : body;
+}
+
 /**
  * The body of a 2xx response; otherwise a `DashboardHttpError` carrying the
  * dashboard's `{ error, code, ...details }` envelope.
@@ -278,8 +286,9 @@ export async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const text = await response.text();
     let code: string | null = null;
-    let message = text || response.statusText;
+    let message = plainErrorBody(text) || response.statusText || "no details";
     let details: Record<string, unknown> = {};
+    let enveloped = false;
     try {
       const parsed = JSON.parse(text);
       if (parsed && typeof parsed === "object") {
@@ -287,6 +296,7 @@ export async function readJson<T>(response: Response): Promise<T> {
         if (typeof parsedCode === "string") code = parsedCode;
         if (typeof error === "string") message = error;
         details = rest;
+        enveloped = true;
       }
     } catch {
       // not json
@@ -296,7 +306,9 @@ export async function readJson<T>(response: Response): Promise<T> {
         ? STAT_LOCK_HINT
         : code
           ? errorHint(code)
-          : undefined;
+          : response.status === 404 && !enveloped
+            ? `The dashboard at ${BASE_URL} has no such endpoint, so it may not support this command yet.`
+            : undefined;
     throw new DashboardHttpError(
       response.status,
       code,

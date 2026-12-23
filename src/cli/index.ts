@@ -57,6 +57,11 @@ function asBool(value: unknown): boolean {
   return Boolean(value);
 }
 
+/** A flag given once or several times; citty hands a repeated one over as an array. */
+function asStrings(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [value]).filter((item): item is string => typeof item === "string");
+}
+
 /** `--winner` as one upper-case letter. A value that is not a letter fails instead of being dropped. */
 function winnerLetter(raw: string | undefined): string | undefined {
   const winner = raw?.trim().toUpperCase();
@@ -604,6 +609,11 @@ const mainCommand = defineCommand({
             description: "Simulator UDID or Android serial to capture on (default: the first booted device)",
           },
           scheme: { type: "string", description: "Deep-link scheme (defaults to app.json)" },
+          param: {
+            type: "string",
+            description:
+              "Value for a dynamic route segment, as name=value or /route:name=value for one route; repeat for more",
+          },
           neighbours: {
             type: "boolean",
             description: "Capture only the screens under test, not the screens one hop away",
@@ -633,12 +643,14 @@ const mainCommand = defineCommand({
           const platform = asString(args["platform"]);
           const scheme = asString(args["scheme"]);
           const device = asString(args["device"]);
+          const params = asStrings(args["param"]);
           const { status } = await runCaptureCommand(ui, commandConfig(), {
             ...(id ? { id } : {}),
             app: asBool(args["app"]),
             ...(platform ? { platform } : {}),
             ...(scheme ? { scheme } : {}),
             ...(device ? { device } : {}),
+            ...(params.length > 0 ? { params } : {}),
             publish: args["publish"] !== false,
             neighbours: args["neighbours"] !== false,
             planOnly: asBool(args["plan"] || args["dry-run"]),

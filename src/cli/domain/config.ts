@@ -119,6 +119,18 @@ export function loadConfig(opts: { cwd: string; configPath?: string | undefined 
   return readConfigFile(found);
 }
 
+/** ` --config <path>` when a command run from `cwd` would not find `config` by itself, else "". */
+export function configFlag(config: ProjectConfig, cwd: string = process.cwd()): string {
+  if (findConfigPath(cwd) === config.path) return "";
+  const relative = path.relative(cwd, config.path);
+  return ` --config ${shellArg(relative.startsWith("..") ? config.path : relative)}`;
+}
+
+/** `value` as one word of a POSIX shell command, quoted only when it needs to be. */
+export function shellArg(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 export function requireAppId(config: ProjectConfig): string {
   if (!config.appId) {
     const cli = resolveCliCommand(config.dir);
@@ -165,7 +177,7 @@ export function extractConfigFlag(argv: readonly string[]): {
   return configPath !== undefined ? { argv: rest, configPath } : { argv: rest };
 }
 
-function dependsOnExpoRouter(dir: string): boolean {
+export function dependsOnExpoRouter(dir: string): boolean {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;

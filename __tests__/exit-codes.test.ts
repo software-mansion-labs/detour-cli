@@ -168,6 +168,27 @@ describe("init --yes exit codes", { timeout: 120_000 }, () => {
     assert.deepEqual(result.json["incomplete"], ["key_rejected"]);
   });
 
+  it("exits 0 on the App's key in DETOUR_CLI_KEY, with none stored", async () => {
+    const result = await run([...quiet, "--skip-install", "--app-id", FAKE_APP_ID], {
+      cwd: project({ expo: "*" }),
+      home: homeWith(),
+      env: { DETOUR_CLI_KEY: GOOD_KEY },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.json["loggedIn"], true);
+  });
+
+  it("exits 1 with key_rejected, naming DETOUR_CLI_KEY, when its key is rejected", async () => {
+    const result = await run([...quiet, "--skip-install", "--app-id", FAKE_APP_ID], {
+      cwd: project({ expo: "*" }),
+      home: homeWith({ [FAKE_APP_ID]: GOOD_KEY }),
+      env: { DETOUR_CLI_KEY: "garbage" },
+    });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.json["incomplete"], ["key_rejected"]);
+    assert.match(JSON.stringify(result.json["nextSteps"]), /rejected the CLI Key in DETOUR_CLI_KEY.*unset it and run/);
+  });
+
   it("writes no tsconfig path that does not exist, and exits 1 with no_tsconfig", async () => {
     const dir = project({ expo: "*" }, { tsconfig: false });
     const result = await run([...quiet, "--skip-install", "--app-id", FAKE_APP_ID], { cwd: dir, home: homeWith({ [FAKE_APP_ID]: GOOD_KEY }) });
@@ -175,6 +196,51 @@ describe("init --yes exit codes", { timeout: 120_000 }, () => {
     assert.deepEqual(result.json["incomplete"], ["no_tsconfig"]);
     const config = JSON.parse(fs.readFileSync(path.join(dir, "detour-experiments.config.json"), "utf8")) as Record<string, unknown>;
     assert.equal("tsconfig" in config, false);
+  });
+});
+
+describe("capture --param on the command line", { timeout: 60_000 }, () => {
+  it("takes the flag several times and plans the deep links with the values", async () => {
+    const dir = project({ expo: "*", "expo-router": "*" });
+    const files: Record<string, string> = {
+      "app.json": JSON.stringify({ expo: { name: "Shop", scheme: "shop" } }),
+      "detour-experiments.config.json": JSON.stringify({ appId: FAKE_APP_ID, registry: "./experiments.ts" }),
+      "experiments.ts": 'import { defineRegistry } from "@swmansion/react-native-detour-experiments";\nexport default defineRegistry([]);\n',
+      "app/user/[id].tsx": "export default function User() { return null; }\n",
+      "app/order/[id].tsx": "export default function Order() { return null; }\n",
+    };
+    for (const [file, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), content);
+    }
+    const result = await run(["capture", "--app", "--plan", "--json", "--param", "id=42", "--param=/order/[id]:id=7"], {
+      cwd: dir,
+      home: homeWith({ [FAKE_APP_ID]: GOOD_KEY }),
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const screens = result.json["screens"] as Array<{ deepLink: string }>;
+    assert.deepEqual(screens.map((screen) => screen.deepLink), ["shop://order/7", "shop://user/42"]);
+    assert.match(String(result.json["cliCommand"]), /capture --app --param id=42 --param '\/order\/\[id\]:id=7'$/);
+  });
+
+  it("prints a next command that keeps --device and --no-publish from a plan run", async () => {
+    const dir = project({ expo: "*", "expo-router": "*" });
+    const files: Record<string, string> = {
+      "app.json": JSON.stringify({ expo: { name: "Shop", scheme: "shop" } }),
+      "detour-experiments.config.json": JSON.stringify({ appId: FAKE_APP_ID, registry: "./experiments.ts" }),
+      "experiments.ts": 'import { defineRegistry } from "@swmansion/react-native-detour-experiments";\nexport default defineRegistry([]);\n',
+      "app/index.tsx": "export default function Home() { return null; }\n",
+    };
+    for (const [file, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), content);
+    }
+    const result = await run(["capture", "--app", "--plan", "--json", "--device", "UDID-9", "--no-publish"], {
+      cwd: dir,
+      home: homeWith({ [FAKE_APP_ID]: GOOD_KEY }),
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(String(result.json["cliCommand"]), /capture --app --device UDID-9 --no-publish$/);
   });
 });
 

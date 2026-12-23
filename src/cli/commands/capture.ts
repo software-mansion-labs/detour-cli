@@ -4,6 +4,7 @@ import { authFor } from "../domain/credentials";
 import {
   assessCapture,
   openInAlert,
+  parseParamFlags,
   type CaptureAssessment,
   type CaptureIssue,
 } from "../domain/capture-plan";
@@ -147,19 +148,20 @@ export function formatCaptureWarnings(warnings: string[], unlocated: UnlocatedSc
 }
 
 /**
- * A value for each dynamic segment of `routes`, asked at the prompt; a blank answer leaves that screen
- * to be walked to by hand. A run that cannot ask (`--yes`, `--json`) gives none.
+ * `known` plus a value for each other dynamic segment of `routes`, asked at the prompt; a blank answer
+ * leaves that screen to be walked to by hand. A run that cannot ask (`--yes`, `--json`) adds none.
  */
 export async function promptRouteParams(
   ui: CliUI,
   routes: string[],
-  canAsk: boolean
+  canAsk: boolean,
+  known: Record<string, Record<string, string>> = {}
 ): Promise<Record<string, Record<string, string>>> {
   const params: Record<string, Record<string, string>> = {};
-  if (!canAsk) return params;
   for (const route of routes) {
-    const values: Record<string, string> = {};
+    const values: Record<string, string> = { ...known[route] };
     for (const name of routeParams(route)) {
+      if (!canAsk || values[name] !== undefined) continue;
       const value = await ui.text(`Value for "${name}" in ${route} — leave blank to walk there yourself`);
       if (value) values[name] = value;
     }
@@ -185,6 +187,8 @@ export type CaptureOptions = {
   device?: string;
   /** False plans only the screens under test (`--no-neighbours`). */
   neighbours?: boolean;
+  /** `--param` values: `name=value`, or `/route:name=value` for one route. */
+  params?: string[];
 };
 
 /** Seams, so tests need neither Argent, a simulator nor Metro. */
@@ -211,6 +215,7 @@ export async function runCaptureCommand(
   if (app && opts.neighbours === false) {
     throw new Error("--no-neighbours limits a capture to one key's screens; --app captures every screen.");
   }
+  const supplied = parseParamFlags(opts.params ?? []);
   const config = authFor(projectConfig);
   const projectRoot = projectConfig.dir;
   const json = createJsonEmitter(Boolean(opts.json), ui);
@@ -248,11 +253,13 @@ export async function runCaptureCommand(
     auth: config,
     ...(opts.scheme ? { scheme: opts.scheme } : {}),
     ...(neighbours ? {} : { hops: 0 }),
+    ...supplied,
+    ...(opts.device ? { deviceId: opts.device } : {}),
+    ...(opts.publish === false ? { publish: false } : {}),
     ...(opts.planOnly
       ? { probeDevice: false, planOnly: true }
       : {
           driver: chooseDriver,
-          ...(opts.device ? { deviceId: opts.device } : {}),
           ...(seams.metroStatus ? { metroStatusImpl: seams.metroStatus } : {}),
         }),
   });
@@ -335,7 +342,12 @@ export async function runCaptureCommand(
   const scheme = assessment.scheme!;
   const driver = resolved!.driver!;
 
-  const params = await promptRouteParams(ui, plan.screens.map((screen) => screen.route), canAsk);
+  const params = await promptRouteParams(
+    ui,
+    plan.screens.map((screen) => screen.route),
+    canAsk,
+    assessment.routeParams
+  );
 
   /**
    * Interactive capture is a walkthrough: when the device gets stuck, say what
@@ -351,6 +363,16 @@ export async function runCaptureCommand(
         "Sign in on the simulator, then continue. Ready to retry?",
         { defaultYes: true }
       );
+      return ready ? "retry" : "skip";
+    }
+
+    if (blocker.reason === "dev-launcher" || blocker.reason === "not-loaded") {
+      const ready = await ui.confirm("Has the app loaded on the device? Ready to retry?", { defaultYes: true });
+      return ready ? "retry" : "skip";
+    }
+
+    if (blocker.reason === "app-error") {
+      const ready = await ui.confirm("Is the error fixed and the app back on screen? Ready to retry?", { defaultYes: true });
       return ready ? "retry" : "skip";
     }
 

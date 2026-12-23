@@ -351,28 +351,31 @@ export async function handlePlanScreenCapture(config: ProjectConfig, input: Scre
 }
 
 /**
- * Who runs the CLI command. The CLI takes a dynamic route's values only at its prompts, which a run with
- * `--yes` skips: a key's plan with one goes to the developer's terminal, the whole App's leaves it out.
+ * Who runs the CLI command. It carries the `routeParams` given as `--param` flags; a dynamic route with no
+ * value is asked for at the CLI's prompts, which a run with `--yes` skips.
  */
 function captureInstruction(assessment: CaptureAssessment): string {
-  const dynamic = assessment.screens.filter((screen) => screen.params.length > 0).map((screen) => screen.route);
+  const dynamic = assessment.screens
+    .filter((screen) => screen.params.some((param) => !param.known))
+    .map((screen) => screen.route);
+  const supply = `call this tool again with \`routeParams\` for ${dynamic.join(", ")}, so the command carries the values as \`--param\``;
   if (assessment.ok && assessment.targetKind === "app" && dynamic.length > 0) {
-    return `Screenshot capture runs locally against a booted simulator or emulator. Run \`${assessment.command} --yes\` yourself when your shell is on the machine with that device and ${DEV_DATA_CONFIRMED}: it publishes the map without a screenshot for ${dynamic.join(", ")}, whose values the CLI asks for only at its prompts. To include them, give \`${assessment.command}\` to the developer for their terminal, with those values.`;
+    return `Screenshot capture runs locally against a booted simulator or emulator. Run \`${assessment.command} --yes\` yourself when your shell is on the machine with that device and ${DEV_DATA_CONFIRMED}: it publishes the map without a screenshot for ${dynamic.join(", ")}, which have no value yet. To include them, ${supply}.`;
   }
-  const handOver = `give \`${assessment.command}\` to the developer for their terminal, with the values for ${dynamic.join(", ")}: the CLI asks for them at its prompts, and a run that cannot ask leaves those screens without a screenshot.`;
+  const handOver = `${supply}, or give \`${assessment.command}\` to the developer for their terminal, where the CLI asks for them: a run that cannot ask leaves those screens without a screenshot.`;
   if (!assessment.ok) {
     return dynamic.length > 0
       ? `Capture cannot run yet — resolve the blockers below, then ${handOver}`
       : "Capture cannot run yet — resolve the blockers below, then run the cliCommand (with --yes when you run it yourself).";
   }
   return dynamic.length > 0
-    ? `Screenshot capture runs locally against a booted simulator or emulator. Do not run it yourself: ${handOver}`
+    ? `Screenshot capture runs locally against a booted simulator or emulator. Do not run it yet: ${handOver}`
     : `Screenshot capture runs locally against a booted simulator or emulator. Run \`${assessment.command} --yes\` yourself when your shell is on the machine with that device and ${DEV_DATA_CONFIRMED}, or give \`${assessment.command}\` to the developer for their terminal.`;
 }
 
 /**
  * This server cannot drive a simulator, so it returns the CLI command to run instead.
- * `routeParams` are echoed back for the developer to type at the CLI's prompts.
+ * `routeParams` are echoed back, and the command carries them as `--param` flags.
  */
 export async function handleCaptureScreens(config: ProjectConfig, input: ScreenCaptureInput): Promise<unknown> {
   const assessment = await surveyCapture(config, input, false);
